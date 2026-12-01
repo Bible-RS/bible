@@ -259,6 +259,13 @@ const GERMAN_MOVES: &[Move] = &[
 ];
 
 /// `(book, chapter, verses)` where the German count differs from the KJV's.
+///
+/// Provenance: counted from Luther 1912 (public domain), the file `deu-luther1912.osis.xml` of
+/// github.com/seven1m/open-bibles, with Num 25, 1 Chr 12 and Ps 13 checked against a 1922 Berlin
+/// printing of the 1912 text (archive.org/details/diebibeloderdie00luth). Ps 13 has the printing's
+/// six verses; Num 25:19 and 1 Chr 12:41 follow the verse division of the Westminster Leningrad
+/// Codex (public domain). All counts are cross-checked against SWORD's `include/canon_german.h`;
+/// no SWORD code or data file is included (`LICENSES/README.md`).
 #[rustfmt::skip]
 const GERMAN_VERSES: &[(u8, u8, u8)] = &[
     (0, 31, 54), (0, 32, 33),
