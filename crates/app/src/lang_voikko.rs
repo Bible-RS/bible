@@ -1,5 +1,5 @@
-//! Client for the Finnish morphology helper `voikko-morph`, a separate program (GPL) that wraps
-//! libvoikko. bible-rs never links Voikko: it talks to the
+//! Client for the Finnish morphology helper `voikko-morph`, a separate program (GPL, see
+//! [`HELPER_REPO`]) that wraps libvoikko. bible-rs never links Voikko: it talks to the
 //! program over stdio with the `voikko-morph/1` protocol, one JSON message per line.
 //!
 //! 1. `{"type":"hello","protocol":"voikko-morph","version":1,"lang":"fi"}` →
@@ -23,6 +23,8 @@ use serde::Deserialize;
 
 pub const PROGRAM: &str = "voikko-morph";
 pub const ENV: &str = "BIBLE_RS_LANG_VOIKKO";
+/// Where to get the helper.
+pub const HELPER_REPO: &str = "https://github.com/Finnish-Code/voikko-morph";
 /// Most words in one request.
 pub const MAX_BATCH: usize = 4096;
 const FEATURES: [&str; 2] = ["wordbases", "participle"];
@@ -46,13 +48,15 @@ impl std::fmt::Display for Unavailable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Unavailable::Off => write!(f, "{PROGRAM} is turned off ({ENV}=off)"),
-            Unavailable::Missing => {
-                write!(f, "{PROGRAM} not found (set {ENV} to its path or put it on PATH)")
-            }
+            Unavailable::Missing => write!(
+                f,
+                "{PROGRAM} not found (install it from {HELPER_REPO}, then put it on PATH or set \
+                 {ENV} to its path)"
+            ),
             Unavailable::Outdated(p) => write!(
                 f,
                 "{} is too old: it does not report word bases and participles; update {PROGRAM} \
-                 and reinstall it",
+                 (install it from {HELPER_REPO})",
                 p.display()
             ),
             Unavailable::Failed(why) => write!(f, "{PROGRAM} failed: {why}"),
@@ -325,6 +329,15 @@ NR == 1 {{ print "{ready}"; fflush(); next }}
         let result = rx.recv_timeout(Duration::from_secs(5)).expect("analyze returns within the timeout");
         assert!(result.is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_missing_or_old_helper_message_says_where_to_get_it() {
+        let hint = format!("install it from {HELPER_REPO}");
+        for why in [Unavailable::Missing, Unavailable::Outdated(PathBuf::from("/some/helper"))] {
+            let message = why.to_string();
+            assert!(message.contains(&hint), "{message}");
+        }
     }
 
     #[test]
