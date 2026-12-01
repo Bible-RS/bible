@@ -1,13 +1,15 @@
 //! The "Related verses" inspector: a verse's cross-references from OpenBible.info
 //! ([`crate::xrefs_cli`]), with their text in the reading translation, most votes first. A click
-//! goes to the verse (a range's first verse the translation has). A click on the panel's title
-//! goes back to the verse it was opened for.
+//! goes to the verse (a range's first verse the translation has). Below them, "Similar": the
+//! verses nearest in meaning ([`crate::similar_cli`]), leaving out those already listed. A click
+//! on the panel's title goes back to the verse it was opened for.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
 use bible_core::library::Library;
+use bible_core::similar::{Similar, SimilarVerse};
 use bible_core::xrefs::{Related, Xrefs};
 use bible_core::{Translation, VerseRef};
 use eframe::egui::text::{LayoutJob, TextFormat, TextWrapping};
@@ -16,6 +18,7 @@ use eframe::egui::{self, Align2, FontId, Rect, ScrollArea, Sense, Stroke, Ui, po
 use crate::actions::Action;
 use crate::app::Settings;
 use crate::icons;
+use crate::similar_cli::{self, HOW_TO_BUILD};
 use crate::theme::{self, text};
 use crate::widgets;
 use crate::xrefs_cli::{self, ATTRIBUTION, HOW_TO_IMPORT};
@@ -31,6 +34,14 @@ pub struct RelatedPanel {
     again: bool,
     /// The list for (verse, translation id).
     list: Option<(VerseRef, String, Vec<Related>)>,
+    /// The similar-verses module, read on first use like `data`.
+    similar: Option<Option<Result<Similar, String>>>,
+    /// The modules in the data folder `similar` was read from, with when each was last changed.
+    similar_files: Vec<(PathBuf, Option<SystemTime>)>,
+    /// Whether to look for modules imported since `similar` was read, on the next draw.
+    similar_again: bool,
+    /// The similar verses for (verse, translation id), cross-references left out.
+    similar_list: Option<(VerseRef, String, Vec<SimilarVerse>)>,
 }
 
 impl RelatedPanel {
@@ -38,6 +49,7 @@ impl RelatedPanel {
         self.verse = Some(verse);
         // Look again for data imported since.
         self.again = true;
+        self.similar_again = true;
     }
 
     /// The cross-references, read on first use and again when the panel opens after an import.
@@ -50,6 +62,19 @@ impl RelatedPanel {
         if self.data.is_none() {
             self.read_at = xrefs_cli::modified(&file);
             self.data = Some(xrefs_cli::load(data_dir).map(|r| r.map_err(|e| e.to_string())));
+        }
+    }
+
+    /// The similar-verses modules, read on first use and again when the panel opens after an
+    /// import.
+    fn read_similar(&mut self, data_dir: &Path) {
+        if std::mem::take(&mut self.similar_again) && similar_cli::files(data_dir) != self.similar_files {
+            self.similar = None;
+            self.similar_list = None;
+        }
+        if self.similar.is_none() {
+            self.similar_files = similar_cli::files(data_dir);
+            self.similar = Some(similar_cli::load(data_dir).map(|r| r.map_err(|e| e.to_string())));
         }
     }
 
@@ -94,6 +119,20 @@ impl RelatedPanel {
             && self.list.as_ref().is_none_or(|(v, id, _)| *v != verse || *id != t.meta.id)
         {
             self.list = Some((verse, t.meta.id.clone(), x.related(t, verse)));
+            self.similar_list = None;
+        }
+        self.read_similar(data_dir);
+        let Some(similar) = &self.similar else { return };
+        if let (Some(Ok(s)), Some(t)) = (similar, &t)
+            && self.similar_list.as_ref().is_none_or(|(v, id, _)| *v != verse || *id != t.meta.id)
+        {
+            let shown: Vec<u32> = match &self.list {
+                Some((v, id, l)) if *v == verse && *id == t.meta.id => {
+                    l.iter().flat_map(|r| r.verses.iter().copied()).collect()
+                }
+                _ => Vec::new(),
+            };
+            self.similar_list = Some((verse, t.meta.id.clone(), s.related(t, verse, &shown)));
         }
 
         // Header: title, the verse and count, close.
@@ -143,6 +182,7 @@ impl RelatedPanel {
         );
         child.set_clip_rect(body.intersect(ui.clip_rect()));
         if let Some(t) = &t {
+            let similar_list = self.similar_list.as_ref().map_or(&[][..], |(_, _, l)| &l[..]);
             ScrollArea::vertical().auto_shrink(false).show(&mut child, |ui| {
                 egui::Frame::NONE.inner_margin(egui::Margin::same(8)).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
@@ -169,6 +209,7 @@ impl RelatedPanel {
                         ui.add_space(4.0);
                         ui.label(egui::RichText::new(ATTRIBUTION).color(p.ink_3).font(theme::ui_font(11.0)));
                     }
+                    similar_section(ui, t, p, width, similar, similar_list, actions);
                 });
             });
         } else if let Some(m) = message {
@@ -197,6 +238,45 @@ impl RelatedPanel {
 /// A section heading over one of the lists.
 pub(crate) fn heading(ui: &mut Ui, p: &theme::Palette, title: &str) {
     ui.label(egui::RichText::new(title).color(p.ink).font(theme::ui_semibold(text::SMALL.size)));
+}
+
+/// The "Similar" section: a heading, the verses (or how to build the module) and the model.
+fn similar_section(
+    ui: &mut Ui,
+    t: &Translation,
+    p: &theme::Palette,
+    width: f32,
+    similar: &Option<Result<Similar, String>>,
+    list: &[SimilarVerse],
+    actions: &mut Vec<Action>,
+) {
+    ui.add_space(12.0);
+    heading(ui, p, "Similar");
+    let note = |ui: &mut Ui, m: String| {
+        ui.label(egui::RichText::new(m).color(p.ink_3).font(theme::ui_font(11.0)));
+    };
+    match similar {
+        None => note(ui, HOW_TO_BUILD.to_string()),
+        Some(Err(e)) => note(ui, format!("Couldn't read the similar verses: {e}")),
+        Some(Ok(s)) => {
+            if list.is_empty() {
+                note(ui, "No similar verses.".to_string());
+            }
+            for sv in list {
+                let Some(v) = t.verse_view(sv.verse) else { continue };
+                let mut label =
+                    format!("{} {}:{}", t.meta.ref_name(v.chapter.book()), v.chapter.chapter(), v.number);
+                if v.number_end > v.number {
+                    label += &format!("–{}", v.number_end);
+                }
+                if row(ui, t, p, width, label, format!("{:.2}", sv.pair.score), &[sv.verse]) {
+                    jump(t, Some(&sv.verse), actions);
+                }
+            }
+            ui.add_space(4.0);
+            note(ui, similar_cli::attribution(s));
+        }
+    }
 }
 
 /// One clickable verse row: the reference, `right` in the corner, the text below; true on a click.

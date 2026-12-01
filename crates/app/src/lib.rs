@@ -44,6 +44,7 @@ pub mod settings_ui;
 pub mod share_sheet;
 pub mod shortcuts_overlay;
 pub mod sidebar;
+pub mod similar_cli;
 pub mod strongs_cli;
 pub mod strongs_panel;
 pub mod study_sync;

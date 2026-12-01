@@ -90,19 +90,29 @@ pub fn related(rest: &[String], data_dir: &Path) -> Result<()> {
         Some(l) => l.parse().with_context(|| format!("--limit takes a number, not {l:?}"))?,
         None => 20,
     };
-    let Some(x) = load(data_dir) else { bail!(HOW_TO_IMPORT) };
-    let x = x.context("reading the cross-references")?;
     let t = lib.load(&id)?;
     let r = bible_core::reference::parse_named(&input, |b| t.meta.ref_name(b))
         .with_context(|| format!("not a reference: {input:?}"))?;
-    let list = x.related(&t, r.verse_ref());
-    let at = crate::ref_label::ref_label(&t.meta, r.verse_ref());
-    println!("{} related to {at} ({}) · {ATTRIBUTION}", list.len(), t.meta.abbrev);
-    for rel in list.iter().take(limit) {
+    let text = |verses: &[u32]| -> String {
         let text: Vec<String> =
-            rel.verses.iter().filter_map(|&i| t.verse_view(i)).map(|v| v.plain_text()).collect();
-        println!("{:<22} {:>5}  {}", label(&t.meta, &rel.xref), rel.xref.votes, text.join(" "));
+            verses.iter().filter_map(|&i| t.verse_view(i)).map(|v| v.plain_text()).collect();
+        text.join(" ")
+    };
+    let mut shown = Vec::new();
+    match load(data_dir) {
+        None => println!("{HOW_TO_IMPORT}"),
+        Some(x) => {
+            let x = x.context("reading the cross-references")?;
+            let list = x.related(&t, r.verse_ref());
+            let at = crate::ref_label::ref_label(&t.meta, r.verse_ref());
+            println!("{} related to {at} ({}) · {ATTRIBUTION}", list.len(), t.meta.abbrev);
+            for rel in list.iter().take(limit) {
+                println!("{:<22} {:>5}  {}", label(&t.meta, &rel.xref), rel.xref.votes, text(&rel.verses));
+            }
+            shown = list.iter().flat_map(|r| r.verses.iter().copied()).collect();
+        }
     }
+    crate::similar_cli::print_similar(data_dir, &t, r.verse_ref(), &shown, limit, text)?;
     Ok(())
 }
 
