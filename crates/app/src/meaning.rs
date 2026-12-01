@@ -516,7 +516,7 @@ pub fn cli(rest: &[String], data_dir: &Path) -> Result<()> {
     );
     for &(vi, source) in out.items.iter().take(30) {
         let v = t.verse_view(vi).expect("in range");
-        let at = format!("{} {}:{}", t.meta.ref_name(v.chapter.book()), v.chapter.chapter(), v.number);
+        let at = crate::ref_label::ref_label(&t.meta, v.reference());
         println!("{:<10} {at:<22} {}", source.label(), v.plain_text());
     }
     Ok(())
