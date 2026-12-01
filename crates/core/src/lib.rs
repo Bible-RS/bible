@@ -27,6 +27,7 @@ pub mod study;
 pub mod sync;
 pub mod usfm;
 pub mod xml;
+pub mod xrefs;
 
 pub use books::{BookId, ChapterIdx, Testament, VerseRef};
 pub use model::{Translation, TranslationMeta};
