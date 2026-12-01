@@ -164,6 +164,13 @@ impl WordForms {
         std::mem::take(&mut self.dirty)
     }
 
+    /// Drops what is known of `id`'s module, which has just been built, so that it is read again.
+    /// Reads still under way are dropped too: they may have looked before the file was there.
+    pub fn forget(&mut self, id: &str) {
+        self.loaded = channel();
+        self.modules.retain(|k, state| k != id && !matches!(state, State::Loading));
+    }
+
     fn module(&self, id: &str) -> Option<&Arc<LemmaModule>> {
         match self.modules.get(id) {
             Some(State::Ready(m)) => Some(m),
@@ -411,6 +418,17 @@ mod tests {
         let forms = lemma::vocabulary(t);
         let readings: Vec<Vec<Reading>> = forms.iter().map(|f| fixture(f)).collect();
         LemmaModule::build(t, "test 1", &forms, &readings)
+    }
+
+    #[test]
+    fn a_read_under_way_does_not_bring_a_forgotten_module_back() {
+        let mut w = WordForms::default();
+        w.modules.insert("kr92".into(), State::Loading);
+        let early = w.loaded.0.clone();
+        w.forget("kr92");
+        // The thread that looked before the index was written answers now.
+        let _ = early.send(("kr92".into(), State::Missing));
+        assert!(w.loaded.1.try_recv().is_err() && !w.modules.contains_key("kr92"));
     }
 
     #[test]

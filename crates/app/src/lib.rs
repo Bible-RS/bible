@@ -13,6 +13,7 @@ pub mod deep_link;
 pub mod icons;
 pub mod import_sheet;
 pub mod install_cli;
+pub mod install_sheet;
 pub mod keymap;
 pub mod lang_voikko;
 #[cfg(target_os = "macos")]
