@@ -1,0 +1,127 @@
+//! Cross-references from OpenBible.info ([`bible_core::xrefs`]): `bible-rs xrefs import <zip>`
+//! stores them in the data folder, `bible-rs related "<reference>"` lists a verse's related verses,
+//! and the reader's "Related verses" panel ([`crate::related_panel`]) reads the same file.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
+use bible_core::TranslationMeta;
+use bible_core::xrefs::{Xref, Xrefs};
+
+/// Shown with every list of related verses.
+pub const ATTRIBUTION: &str = "Cross-references: OpenBible.info, CC BY";
+/// Where the data comes from, for the reader who has not imported it.
+pub const HOW_TO_IMPORT: &str = "No cross-references yet. Download https://a.openbible.info/data/cross-references.zip \
+     and run: bible-rs xrefs import <zip>";
+
+/// `<data>/xrefs/openbible.xrefs.zst`.
+pub fn path(data_dir: &Path) -> PathBuf {
+    data_dir.join("xrefs").join("openbible.xrefs.zst")
+}
+
+/// The imported cross-references; `None` when there are none.
+pub fn load(data_dir: &Path) -> Option<Result<Xrefs>> {
+    let bytes = std::fs::read(path(data_dir)).ok()?;
+    Some(Xrefs::decode(&bytes))
+}
+
+/// "John 3:16", "Rom 1:19–20", "Gen 1:31–2:3" in the translation's book names.
+pub fn label(meta: &TranslationMeta, x: &Xref) -> String {
+    let (a, b) = (x.to, x.to_end);
+    let first = format!("{} {}:{}", meta.ref_name(a.book), a.chapter, a.verse);
+    if b <= a {
+        first
+    } else if b.book != a.book {
+        format!("{first}–{} {}:{}", meta.ref_name(b.book), b.chapter, b.verse)
+    } else if b.chapter != a.chapter {
+        format!("{first}–{}:{}", b.chapter, b.verse)
+    } else {
+        format!("{first}–{}", b.verse)
+    }
+}
+
+/// `bible-rs xrefs import <zip>`.
+pub fn xrefs(rest: &[String], data_dir: &Path) -> Result<()> {
+    let usage = "usage: bible-rs xrefs import <cross-references.zip>";
+    let (Some("import"), Some(zip)) = (rest.first().map(String::as_str), rest.get(1)) else { bail!(usage) };
+    let bytes = std::fs::read(zip).with_context(|| zip.clone())?;
+    let x = Xrefs::from_zip(&bytes)?;
+    let out = path(data_dir);
+    std::fs::create_dir_all(out.parent().expect("has a parent"))?;
+    let tmp = out.with_extension("tmp");
+    std::fs::write(&tmp, x.encode()?).with_context(|| tmp.display().to_string())?;
+    std::fs::rename(&tmp, &out).with_context(|| out.display().to_string())?;
+    println!("Imported {} cross-references ({ATTRIBUTION})", x.len());
+    println!("Stored in {}", out.display());
+    Ok(())
+}
+
+/// `bible-rs related "<reference>" [-t <id>] [--limit 20]`.
+pub fn related(rest: &[String], data_dir: &Path) -> Result<()> {
+    let flag = |name: &str| rest.iter().position(|a| a == name).and_then(|i| rest.get(i + 1)).cloned();
+    const VALUED: [&str; 3] = ["-t", "--translation", "--limit"];
+    let mut words = Vec::new();
+    let mut it = rest.iter();
+    while let Some(a) = it.next() {
+        if VALUED.contains(&a.as_str()) {
+            if it.next().is_none() {
+                bail!("{a} needs a value");
+            }
+        } else if a.starts_with('-') {
+            bail!("unknown option {a}");
+        } else {
+            words.push(a.as_str());
+        }
+    }
+    let input = words.join(" ");
+    let r = bible_core::reference::parse(&input).with_context(|| format!("not a reference: {input:?}"))?;
+    let lib = bible_core::library::Library::open(data_dir, std::sync::Arc::new(|| {}));
+    let id = flag("--translation").or_else(|| flag("-t")).unwrap_or_else(|| "kjv".into());
+    if !lib.contains(&id) {
+        bail!("no translation {id:?} (see bible-rs list)");
+    }
+    let limit: usize = match flag("--limit") {
+        Some(l) => l.parse().with_context(|| format!("--limit takes a number, not {l:?}"))?,
+        None => 20,
+    };
+    let Some(x) = load(data_dir) else { bail!(HOW_TO_IMPORT) };
+    let x = x.context("reading the imported cross-references")?;
+    let t = lib.load(&id)?;
+    let list = x.related(&t, r.verse_ref());
+    println!("{} related to {} ({}) · {ATTRIBUTION}", list.len(), r.verse_ref(), t.meta.abbrev);
+    for rel in list.iter().take(limit) {
+        let text: Vec<String> =
+            rel.verses.iter().filter_map(|&i| t.verse_view(i)).map(|v| v.plain_text()).collect();
+        println!("{:<22} {:>5}  {}", label(&t.meta, &rel.xref), rel.xref.votes, text.join(" "));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unknown_translation_or_a_limit_that_is_no_number_is_an_error() {
+        let dir = std::env::temp_dir().join(format!("bible-rs-related-options-{}", std::process::id()));
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let e = related(&args(&["John 3:16", "-t", "wbe"]), &dir).unwrap_err().to_string();
+        assert!(e.contains("\"wbe\""), "{e}");
+        let e = related(&args(&["John 3:16", "--limit", "two"]), &dir).unwrap_err().to_string();
+        assert!(e.contains("\"two\""), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_option_without_a_value_or_an_unknown_option_is_an_error() {
+        let dir = std::env::temp_dir().join(format!("bible-rs-related-missing-{}", std::process::id()));
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        for a in [&["John 3:16", "--limit"][..], &["John 3:16", "-t"], &["John 3:16", "--translation"]] {
+            let e = related(&args(a), &dir).unwrap_err().to_string();
+            assert!(e.contains("needs a value"), "{a:?}: {e}");
+        }
+        let e = related(&args(&["John 3:16", "--lmit", "5"]), &dir).unwrap_err().to_string();
+        assert!(e.contains("unknown option --lmit"), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

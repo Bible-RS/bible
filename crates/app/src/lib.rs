@@ -51,6 +51,7 @@ pub mod webview;
 pub mod widgets;
 #[cfg(windows)]
 pub mod windows_menu;
+pub mod xrefs_cli;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;

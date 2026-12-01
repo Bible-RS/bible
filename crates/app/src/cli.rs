@@ -9,6 +9,8 @@
 //! bible-rs export --markdown|--json [-o file]
 //! bible-rs import-notes <export.json>
 //! bible-rs open bible://jhn.3.16-18
+//! bible-rs xrefs import <cross-references.zip>   (OpenBible.info, CC BY)
+//! bible-rs related "jn 3:16" [-t kjv] [--limit 20]
 //! ```
 
 use std::path::{Path, PathBuf};
@@ -54,6 +56,8 @@ pub fn run(args: &[String], data_dir: &Path) -> Option<Result<()>> {
         "remove" => remove(rest, data_dir),
         "export" => export(rest, data_dir),
         "import-notes" => import_notes(rest, data_dir),
+        "xrefs" => crate::xrefs_cli::xrefs(rest, data_dir),
+        "related" => crate::xrefs_cli::related(rest, data_dir),
         "--version" | "-V" => {
             println!("bible-rs {}", env!("CARGO_PKG_VERSION"));
             Ok(())
