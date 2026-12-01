@@ -9,6 +9,7 @@
 //! bible-rs export --markdown|--json [-o file]
 //! bible-rs import-notes <export.json>
 //! bible-rs open bible://jhn.3.16-18
+//! bible-rs index <id>   (word-form search module; search --exact skips it)
 //! ```
 
 use std::path::{Path, PathBuf};
@@ -34,7 +35,7 @@ fn positional(args: &[String]) -> Vec<&String> {
             continue;
         }
         if a.starts_with("--") || a == "-o" {
-            skip = !matches!(a.as_str(), "--json" | "--markdown");
+            skip = !matches!(a.as_str(), "--json" | "--markdown" | "--exact");
             continue;
         }
         out.push(a);
@@ -54,6 +55,7 @@ pub fn run(args: &[String], data_dir: &Path) -> Option<Result<()>> {
         "remove" => remove(rest, data_dir),
         "export" => export(rest, data_dir),
         "import-notes" => import_notes(rest, data_dir),
+        "index" => crate::word_search::index(rest, data_dir),
         "--version" | "-V" => {
             println!("bible-rs {}", env!("CARGO_PKG_VERSION"));
             Ok(())
@@ -64,7 +66,7 @@ pub fn run(args: &[String], data_dir: &Path) -> Option<Result<()>> {
                 include_str!("cli.rs")
                     .lines()
                     .skip(3)
-                    .take(10)
+                    .take(9)
                     .map(|l| l.trim_start_matches("//! "))
                     .collect::<Vec<_>>()
                     .join("\n")
@@ -140,6 +142,10 @@ fn search_cmd(rest: &[String], data_dir: &Path) -> Result<()> {
         Some(b) => Scope::Book(reference::parse(b).map(|r| r.book).context("unknown book")?),
     };
     let limit: usize = flag(rest, "--limit").and_then(|l| l.parse().ok()).unwrap_or(20);
+    if !rest.iter().any(|a| a == "--exact") && crate::word_search::search(&t, &query, scope, limit, data_dir)?
+    {
+        return Ok(());
+    }
     // Build the index first so the timing reflects the query itself.
     let built = std::time::Instant::now();
     t.search_index();

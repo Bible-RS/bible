@@ -405,6 +405,17 @@ fn read_meta_file(p: &Path) -> Option<TranslationMeta> {
     format::read_meta(&buf).ok()
 }
 
+/// `id` when it can name a file in the data folder: a plain file name of ASCII letters, digits,
+/// `-`, `_` and `.`, not starting with a dot. A translation's ID comes from a `.bbl` header or a
+/// downloaded file, so one like `../x` or `/x` must not become a path.
+pub fn file_name_id(id: &str) -> Result<&str> {
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
+    if id.is_empty() || id.starts_with('.') || !id.chars().all(plain) {
+        bail!("translation ID {id:?} cannot be used as a file name");
+    }
+    Ok(id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -480,5 +491,15 @@ mod tests {
         assert!(lib2.get("esv").unwrap().online().is_some());
         lib.remove("esv").unwrap();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_plain_file_names_pass_as_ids_in_paths() {
+        for id in ["kjv", "kr38", "web-2", "my_bible.v2"] {
+            assert_eq!(file_name_id(id).unwrap(), id);
+        }
+        for id in ["", ".", "..", "../x", "a/b", "/abs", "a\\b", "C:x", ".hidden", "a\0b", "ä"] {
+            assert!(file_name_id(id).is_err(), "{id:?}");
+        }
     }
 }
