@@ -33,7 +33,7 @@ fn positional(args: &[String]) -> Vec<&String> {
             skip = false;
             continue;
         }
-        if a.starts_with("--") || a == "-o" {
+        if a.starts_with("--") || a == "-o" || a == "-t" {
             skip = !matches!(a.as_str(), "--json" | "--markdown");
             continue;
         }
@@ -261,5 +261,14 @@ mod tests {
         assert!(bible_core::link::parse("").is_none());
         assert_eq!(link(&["read", "jn 3:16"]), None);
         assert_eq!(link(&[]), None);
+    }
+
+    #[test]
+    fn positional_skips_the_translation_option_and_its_value() {
+        let words = |a: &[&str]| positional(&args(a)).into_iter().cloned().collect::<Vec<_>>();
+        assert_eq!(words(&["-t", "kjv", "john", "3:16"]), ["john", "3:16"]);
+        assert_eq!(words(&["john", "3:16", "-t", "kjv"]), ["john", "3:16"]);
+        assert_eq!(words(&["john", "-t", "kjv", "3:16"]), ["john", "3:16"]);
+        assert_eq!(words(&["john", "3:16", "--translation", "kjv", "--exact"]), ["john", "3:16"]);
     }
 }
