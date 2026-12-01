@@ -164,7 +164,7 @@ pub fn search(
             println!("-- some of the words --");
         }
         let v = t.verse_view(i).expect("in range");
-        println!("{:<22} {}", v.reference().to_string(), v.plain_text());
+        println!("{:<22} {}", crate::ref_label::ref_label(&t.meta, v.reference()), v.plain_text());
     }
     Ok(true)
 }
