@@ -7,6 +7,9 @@
 //! machine, never verse text. The call runs with no tools, no MCP servers, no settings, CLAUDE.md,
 //! skills or hooks (`--safe-mode`), no saved session, and in a fresh empty folder; the variables
 //! of a surrounding Claude Code session are not passed on.
+//! Claude Code itself still adds its environment block (the temporary folder, platform, shell, OS
+//! version, date) and the signed-in account's email address; no option turns those off without
+//! also turning off subscription sign-in (`--bare` accepts only an API key).
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
