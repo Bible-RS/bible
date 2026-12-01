@@ -13,14 +13,16 @@ typeset, searchable as you type, with highlights, notes and bookmarks kept on yo
 - **Typeset for reading.** Literata serif, a comfortable measure, superscript verse numbers,
   chapter and section headings, poetry with hanging indents, LORD in small capitals, optional red
   letters, paragraphs or verse-per-line, adjustable size, light / sepia / dark.
-- **Seven public-domain translations built in** (KJV, WEB, BSB, ASV, YLT, Darby, Webster), side by
-  side in parallel columns or one verse across all of them. Add the NLT and the NET Bible free in
-  one click, the ESV with a free key, others with an API.Bible key or a file you own
+- **Eight public-domain translations built in** (KJV, WEB, BSB, ASV, YLT, Darby, Webster and the
+  Finnish [KR38](#finnish); the web reader has the seven English ones), side by side in parallel
+  columns or one verse across all of them. Add the NLT and the NET Bible free in one click, the ESV
+  with a free key, others with an API.Bible key or a file you own
   ([which translations, and how](TRANSLATIONS.md)).
 - **Keyboard-first.** ⌘K jumps anywhere (`jn 3:16`, `Rom 8`, `1co13`, even `revalation 21`),
   ← → turn chapters, ⌘F searches, ⌘[ ⌘] go back and forward, 1–6 highlight.
 - **Yours.** Highlights, notes and bookmarks live in a local SQLite file and export to JSON or
-  Markdown. No accounts, no feeds, no network unless you add an online translation.
+  Markdown. No accounts, no feeds, no network unless you ask for it: an online translation or an
+  install from CrossWire.
 
 <table>
 <tr>
@@ -94,11 +96,13 @@ typeset, searchable as you type, with highlights, notes and bookmarks kept on yo
 | YLT | Young's Literal Translation (1898) | |
 | DBY | Darby Translation (1890) | |
 | WBS | Webster Bible (1833) | |
+| KR38 | Pyhä Raamattu (1933/38) | Finnish, with Finnish book names. Desktop and iPhone apps only. |
 
-All seven come from eBible.org's USFM editions; download URLs and SHA-256 digests are pinned in
-[`xtask/src/main.rs`](xtask/src/main.rs) and the data is rebuilt with `cargo run -p xtask --
-build-data`. Provenance, licence statements and what was deliberately left out are in
-[`LICENSES/`](LICENSES/README.md).
+The seven English translations come from eBible.org's USFM editions, KR38 from CrossWire's `FinPR`
+SWORD module. Download URLs and SHA-256 digests are pinned in
+[`xtask/src/main.rs`](xtask/src/main.rs) and [`xtask/src/sword.rs`](xtask/src/sword.rs), and the
+data is rebuilt with `cargo run -p xtask -- build-data`. Provenance, licence statements and what
+was deliberately left out are in [`LICENSES/`](LICENSES/README.md).
 
 **Copyrighted translations (NLT, NASB, LSB, ESV, NIV, …) are never part of this repository** —
 no text, no derived index, no test fixtures. You can add them yourself in either of two ways.
@@ -163,21 +167,64 @@ What is stored locally follows each API's terms:
 Full-text search covers local translations (bundled and imported). Online translations are read
 chapter by chapter, and appear in parallel and compare views as their chapters load.
 
-## Word-form search
+## Finnish
+
+**KR38** (Pyhä Raamattu, 1933/38, public domain) is built into the desktop and iPhone apps; pick it
+like any other translation. The web reader doesn't have it. The word-form search and CrossWire
+install described here are in the desktop app only.
+
+### KR92
+
+The 1992 translation is © Kirkon keskusrahasto and is not part of bible-rs. You can fetch it from
+CrossWire yourself, under the module's own terms (personal use, no redistribution):
+
+- **In the app:** Settings (⌘,) → Translations → **Install from CrossWire** → **Install…**, read
+  the terms, then accept or cancel.
+- **From a terminal:**
+
+  ```sh
+  bible-rs install                       # what can be installed, and whether it is
+  bible-rs install kr92                  # downloads, prints the terms and installs nothing
+  bible-rs install kr92 --accept-terms   # downloads and installs
+  ```
+
+The module is downloaded into memory and installed only if it matches the SHA-256 that bible-rs
+pins. If the file on CrossWire has changed, the install is refused; download `FinPR92.zip` yourself
+and [import it](#import-a-translation-you-own):
+
+```sh
+bible-rs import FinPR92.zip --abbrev KR92 --name "Pyhä Raamattu (1992)"
+```
+
+### Word-form search
 
 A word-form search matches the inflected forms of a word: searching for *rakastaa* also finds
 *rakastanut*. It uses a word index of the translation. When there is one, the **Word forms**
 checkbox in Search (⌘F) turns it on and off; `bible-rs search` uses it too (`--exact` skips it).
-It is in the desktop app only.
 
-- **The Voikko helper**, `voikko-morph`, finds the base form of any word you type, and builds the
-  index of a Finnish translation. It is a separate program (GPL-2.0-or-later, Linux and macOS)
-  from <https://github.com/Finnish-Code/voikko-morph>. It needs libvoikko and the Finnish
-  dictionary; install it with
+- **KR38** has a built-in index, which needs nothing else for words that occur in its text.
+- **The Voikko helper**, `voikko-morph`, finds the base form of any other word you type, and
+  builds the index of other Finnish translations. It is a separate program (GPL-2.0-or-later, Linux
+  and macOS) from <https://github.com/Finnish-Code/voikko-morph>. It needs libvoikko and the
+  Finnish dictionary; install it with
   `cargo install --git https://github.com/Finnish-Code/voikko-morph voikko-morph --locked`, then
   put it on `PATH` or set `BIBLE_RS_LANG_VOIKKO` to its path.
-- With the helper available, [import](#import-a-translation-you-own) a Finnish translation, then
-  run `bible-rs index <id>`.
+- With the helper available, installing KR92 also builds its index. If you add the helper later, or
+  import a Finnish translation, run `bible-rs index <id>` (for example `bible-rs index kr92`).
+
+## Data packs
+
+The desktop app also carries KR38's word index, so word-form search in KR38 works with nothing to
+import:
+
+| Built-in pack | Used for | Source and licence | Replaced by |
+|---|---|---|---|
+| KR38 word index | Word-form search | Voikko's analysis of KR38's words; no dictionary is included | `bible-rs index kr38` |
+
+A module in your data folder takes the built-in pack's place: a word index only when it was built
+from the same text as the translation. Versions, checksums and credits are in
+[`LICENSES/`](LICENSES/README.md#data-packs-desktop-app). The web reader and the iPhone app have no
+packs.
 
 ## Keyboard shortcuts
 
@@ -292,7 +339,7 @@ well inside a 120 Hz frame (8.3 ms). Chapters next to the reading position are t
 | | Time |
 |---|---|
 | Decode the KJV (`.bbl` → in-memory model) | 17.7 ms |
-| Read the metadata of all 7 bundled translations | 0.13 ms |
+| Read the metadata of 7 bundled translations (measured before KR38 was added) | 0.13 ms |
 | Parse `1co13:4-7` | 1.3 µs |
 | Suggest `revalation 21` (fuzzy book name with a typo) | 92 µs |
 | Open the SQLite study store | 0.36 ms |
@@ -376,7 +423,8 @@ bible-rs read "jn 3:16-18" --translation web
 bible-rs search '"in the beginning"' --scope nt
 bible-rs list
 bible-rs import path/to/module.zip [--abbrev X --name "…" --key UNLOCK]
-bible-rs index <id>                      # word-form index; needs the Voikko helper
+bible-rs install [kr92 [--accept-terms]]
+bible-rs index kr92                      # word-form index; needs the Voikko helper
 bible-rs export --markdown -o notes.md
 bible-rs import-notes notes.json
 bible-rs open bible://jhn.3.16-18
@@ -425,7 +473,7 @@ Store Connect asks for.
 
 [simplymybible.com/read](https://simplymybible.com/read) is the Mac app in a browser: the same
 typesetting, themes, palette, search, study tools, pages and shortcuts, with the core compiled to
-WebAssembly. Every chapter of every bundled translation is also a static page
+WebAssembly. Every chapter of the seven English bundled translations is also a static page
 (`/read/kjv/john/3`). [Importing](#import-a-translation-you-own) works as on the Mac, with the same
 formats, and the conversion runs in the browser. Study data, settings and imported translations
 stay in the browser. After one visit the reader works offline. Online translations are Mac-only.
@@ -451,8 +499,8 @@ crates/ffi    bible-ffi: the core for mobile apps through UniFFI — chapters as
 crates/web    bible-web: the core for the browser through wasm-bindgen (built into site/)
 apps/ios      the iPhone app: SwiftUI, with a UIKit/TextKit reader; XcodeGen project.yml
 site          the website (SvelteKit): the landing page and the web reader at /read
-xtask         reproducible bundled-data build from pinned public-domain sources
-data          generated .bbl files (public domain only)
+xtask         reproducible bundled-data build from pinned sources
+data          generated .bbl files (public domain only) and the data packs
 ```
 
 See [DECISIONS.md](DECISIONS.md) for why egui, how typesetting and continuous scrolling work, the
