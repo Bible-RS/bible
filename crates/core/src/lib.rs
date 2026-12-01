@@ -24,6 +24,7 @@ pub mod reference;
 pub mod search;
 #[cfg(feature = "native")]
 pub mod secrets;
+pub mod similar;
 pub mod strongs;
 pub mod study;
 pub mod sync;
