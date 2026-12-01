@@ -60,7 +60,7 @@ struct Item {
     /// A second line: a verse preview (serif) or a detail.
     subtitle: Option<(String, bool)>,
     trailing: Option<String>,
-    keys: Vec<&'static str>,
+    keys: Vec<String>,
     action: Action,
     /// What ⌘↵ does (open in parallel).
     alternate: Option<Action>,
@@ -93,6 +93,16 @@ fn command_list(settings: &Settings) -> Vec<(&'static str, IconFn, Vec<&'static 
             icons::text_size,
             vec!["⌘", "R"],
             Action::ToggleRedLetters,
+        ),
+        (
+            if settings.scrolling == crate::reader::Scrolling::Chapter {
+                "Scrolling: continuous"
+            } else {
+                "Scrolling: by chapter"
+            },
+            icons::list,
+            vec!["⌘", "U"],
+            Action::ToggleScrolling,
         ),
         ("Bigger text", icons::text_size, vec!["⌘", "+"], Action::FontSize(1.0)),
         ("Smaller text", icons::text_size, vec!["⌘", "−"], Action::FontSize(-1.0)),
@@ -314,7 +324,12 @@ impl CommandPalette {
         let ql = q.to_lowercase();
         for (title, icon, keys, action) in command_list(settings) {
             if q.is_empty() || title.to_lowercase().contains(&ql) {
-                items.push(command(icon, title.to_string(), keys, action));
+                let mut item = command(icon, title.to_string(), keys, action);
+                // The reader can change this one's chord.
+                if item.action == Action::ToggleScrolling {
+                    item.keys = crate::keymap::keycaps_of("scrolling", &settings.shortcuts);
+                }
+                items.push(item);
             }
         }
         items
@@ -523,7 +538,7 @@ fn command(icon: IconFn, title: String, keys: Vec<&'static str>, action: Action)
         title,
         subtitle: None,
         trailing: None,
-        keys,
+        keys: keys.into_iter().map(String::from).collect(),
         action,
         alternate: None,
     }
@@ -644,7 +659,19 @@ fn title_job(painter: &Painter, p: &Palette, it: &Item, width: f32) -> std::sync
 
 #[cfg(test)]
 mod tests {
-    use super::matches;
+    use super::*;
+
+    #[test]
+    fn the_scrolling_command_shows_the_readers_own_chord() {
+        let dir = std::env::temp_dir().join(format!("bible-rs-palette-chord-{}", std::process::id()));
+        let library = Library::open(&dir, std::sync::Arc::new(|| {}));
+        let mut settings = Settings::default();
+        settings.shortcuts.insert("scrolling".into(), "cmd+J".into());
+        let items = CommandPalette::with_query("Scrolling").items(&library, &settings);
+        let it = items.iter().find(|i| i.action == Action::ToggleScrolling).expect("the scrolling command");
+        assert_eq!(it.keys, crate::keymap::Chord::parse("cmd+J").unwrap().keycaps());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn fuzzy_titles() {

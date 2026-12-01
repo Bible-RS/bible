@@ -27,6 +27,84 @@ use crate::actions::Action;
 use crate::icons;
 use crate::theme::Theme;
 
+/// How the reader scrolls: one chapter at a time, or on through the whole Bible.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum Scrolling {
+    /// Scrolling stops at the chapter's start and end. Scrolling on past an end (a new gesture
+    /// begun there) pulls the text with resistance, and past [`turn_threshold`] the next or
+    /// previous chapter opens; buttons at the chapter's end turn too.
+    Chapter,
+    /// One continuous scroll from Genesis to Revelation.
+    #[default]
+    Continuous,
+}
+
+/// Room under a chapter, read by chapter, for the buttons to its neighbours.
+const CHAPTER_FOOTER: f32 = 112.0;
+/// How much of a scroll past a chapter's end becomes pull.
+const PULL_RESISTANCE: f32 = 0.45;
+/// Scroll input this long after the last is a new gesture.
+const GESTURE_GAP: f64 = 0.25;
+
+/// The pull that turns to the next or previous chapter.
+fn turn_threshold(em: f32) -> f32 {
+    em * 4.0
+}
+
+/// One frame of the pull springing back once let go short of the turn threshold; all at once when
+/// motion is reduced (`still`).
+fn spring_back(pull: f32, still: bool) -> f32 {
+    if still {
+        return 0.0;
+    }
+    let pull = pull * 0.72;
+    if pull.abs() < 0.5 { 0.0 } else { pull }
+}
+
+/// The pull at the chapter's edges that one step of scroll input leaves: the pull is undone
+/// first, then the anchor moves, and only input pushing past an edge the gesture began at becomes
+/// pull. Returns the new offset and pull.
+fn pull_step(offset: f32, pull: f32, dy: f32, max: f32, at_top: bool, at_bottom: bool) -> (f32, f32) {
+    let mut dy = dy;
+    let mut pull = pull;
+    if pull > 0.0 && dy < 0.0 || pull < 0.0 && dy > 0.0 {
+        let back = if pull > 0.0 { dy.max(-pull / PULL_RESISTANCE) } else { dy.min(-pull / PULL_RESISTANCE) };
+        pull += back * PULL_RESISTANCE;
+        if pull.abs() < 0.01 {
+            pull = 0.0;
+        }
+        dy -= back;
+    }
+    let mut offset = offset + dy;
+    if offset > max {
+        if at_bottom && dy > 0.0 {
+            pull += (offset - max).min(dy) * PULL_RESISTANCE;
+        }
+        offset = max;
+    }
+    if offset < 0.0 {
+        if at_top && dy < 0.0 {
+            pull += offset.max(dy) * PULL_RESISTANCE;
+        }
+        offset = 0.0;
+    }
+    (offset, pull)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Turn {
+    Prev,
+    Next,
+}
+
+/// One scroll gesture (input without a pause): where it began, and whether it has turned the page.
+#[derive(Debug, Clone, Copy, Default)]
+struct Gesture {
+    at_top: bool,
+    at_bottom: bool,
+    spent: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Anchor {
     pub chapter: ChapterIdx,
@@ -82,6 +160,9 @@ pub struct Env<'a> {
     /// The reader's width is changing frame by frame (the sidebar sliding): typeset only what is
     /// on screen, not the neighbouring chapters, which would be laid out again next frame.
     pub resizing: bool,
+    pub scrolling: Scrolling,
+    /// Reduce Motion (the app's setting or the system's): no animation.
+    pub still: bool,
 }
 
 /// A place in the text: before char `offset` of a verse's text, in one of the parallel columns.
@@ -182,6 +263,15 @@ pub struct Reader {
     frames: u64,
     /// Chapters typeset so far (`BIBLE_RS_SIDEBAR_PROBE` counts them per transition).
     pub layouts: u64,
+    /// Read by chapter ([`Scrolling::Chapter`]) as of the last frame.
+    paged: bool,
+    /// Read by chapter: how far the text is pulled past its end (> 0) or its start (< 0).
+    pull: f32,
+    /// When scroll input last arrived, and the gesture it belongs to.
+    wheel_at: f64,
+    gesture: Gesture,
+    /// The keyboard asked for a page (space, page down): at a chapter's end it turns the page.
+    page_key: bool,
 }
 
 impl Reader {
@@ -217,6 +307,11 @@ impl Reader {
             selection_rect: None,
             frames: 0,
             layouts: 0,
+            paged: false,
+            pull: 0.0,
+            wheel_at: f64::NEG_INFINITY,
+            gesture: Gesture::default(),
+            page_key: false,
         };
         if verse > 1 {
             r.pending_jump = Some(Jump::to(chapter, verse));
@@ -243,6 +338,13 @@ impl Reader {
 
     pub fn scroll_by(&mut self, dy: f32) {
         self.scroll_remaining += dy;
+    }
+
+    /// Scrolls by `pages` pages (space, page up/down). Read by chapter, a page at the chapter's
+    /// end (or, backwards, its start) turns to the next (or previous) chapter.
+    pub fn scroll_pages(&mut self, pages: f32) {
+        self.scroll_by(pages * self.page());
+        self.page_key = true;
     }
 
     pub fn page(&self) -> f32 {
@@ -330,6 +432,10 @@ impl Reader {
         let Some(a) = cached.layout.anchor(0, r.verse) else { return };
         // Distance from the viewport top to the verse.
         let mut y = a.top - self.anchor.offset;
+        if c != self.anchor.chapter && self.paged {
+            self.pending_jump = Some(Jump::to(c, r.verse));
+            return;
+        }
         if c != self.anchor.chapter {
             if c > self.anchor.chapter {
                 match self.cache.get(&self.anchor.chapter) {
@@ -567,9 +673,50 @@ impl Reader {
         }
 
         // Scrolling: wheel/trackpad (already smoothed by egui) and animated keyboard steps.
-        let mut dy = 0.0;
+        let now = ui.input(|i| i.time);
+        let paged = env.scrolling == Scrolling::Chapter;
+        if !paged {
+            self.pull = 0.0;
+        } else if !self.paged && self.location.0 != self.anchor.chapter {
+            // Switched to reading by chapter with the next chapter already at the reading line:
+            // that chapter is the one being read, shown from its start.
+            self.anchor = Anchor { chapter: self.location.0, offset: 0.0 };
+        }
+        self.paged = paged;
+        let mut turn: Option<Turn> = None;
+        let mut wheel = 0.0;
         if resp.hovered() || resp.contains_pointer() {
-            dy -= ui.input(|i| i.smooth_scroll_delta.y);
+            wheel = -ui.input(|i| i.smooth_scroll_delta.y);
+        }
+        let page_key = std::mem::take(&mut self.page_key);
+        if paged {
+            let max = self.paged_max(ui, env, &geom);
+            // A page key at the chapter's end (or start) turns the page.
+            if page_key && !self.dragging_text {
+                if self.scroll_remaining > 0.5 && self.anchor.offset >= max - 0.5 {
+                    turn = Some(Turn::Next);
+                } else if self.scroll_remaining < -0.5 && self.anchor.offset <= 0.5 {
+                    turn = Some(Turn::Prev);
+                }
+            }
+            if wheel != 0.0 {
+                if now - self.wheel_at > GESTURE_GAP {
+                    self.gesture = Gesture {
+                        at_top: self.anchor.offset <= 0.5,
+                        at_bottom: self.anchor.offset >= max - 0.5,
+                        spent: false,
+                    };
+                }
+                self.wheel_at = now;
+                // The rest of a gesture that turned the page doesn't scroll the new chapter.
+                if self.gesture.spent {
+                    wheel = 0.0;
+                }
+            }
+        }
+        let mut dy = wheel;
+        if turn.is_some() {
+            self.scroll_remaining = 0.0;
         }
         if self.scroll_remaining.abs() > 0.5 {
             let step = self.scroll_remaining * 0.28;
@@ -586,9 +733,21 @@ impl Reader {
             pos2(rect.right() - 2.0, rect.bottom() - 4.0),
         );
         let bar_resp = ui.interact(bar, id.with("bar"), Sense::click_and_drag());
-        if let Some(pos) =
-            bar_resp.interact_pointer_pos().filter(|_| bar_resp.dragged() || bar_resp.clicked())
-        {
+        let bar_pos = bar_resp.interact_pointer_pos().filter(|_| bar_resp.dragged() || bar_resp.clicked());
+        if paged {
+            // Read by chapter, the scroller spans this chapter: its thumb follows the pointer.
+            if let Some(pos) = bar_pos {
+                let max = self.paged_max(ui, env, &geom);
+                let thumb_h = paged_thumb(bar.height(), self.viewport_h, max);
+                let travel = (bar.height() - thumb_h).max(1.0);
+                self.anchor.offset = ((pos.y - bar.top() - thumb_h / 2.0) / travel).clamp(0.0, 1.0) * max;
+                self.scroll_remaining = 0.0;
+                self.deferred_jump = None;
+                self.centered = None;
+                self.pull = 0.0;
+                dy = 0.0;
+            }
+        } else if let Some(pos) = bar_pos {
             let f = ((pos.y - bar.top()) / bar.height()).clamp(0.0, 0.9999) * CHAPTER_COUNT as f32;
             let c = ChapterIdx(f.floor() as u16);
             let l = self.chapter_layout(ui, env, &geom, c);
@@ -598,13 +757,48 @@ impl Reader {
             self.centered = None;
             dy = 0.0;
         }
-        self.anchor.offset += dy;
         if dy != 0.0 {
             self.deferred_jump = None;
             self.centered = None;
-            self.scrolled_at = ui.input(|i| i.time);
+            self.scrolled_at = now;
         }
-        self.normalize(ui, env, &geom);
+        if paged {
+            let max = self.paged_max(ui, env, &geom);
+            let c = self.anchor.chapter;
+            let (at_top, at_bottom) = (
+                self.gesture.at_top && c.prev().is_some() && !self.dragging_text,
+                self.gesture.at_bottom && c.next().is_some() && !self.dragging_text,
+            );
+            // Pull comes only from the wheel or trackpad, not from keys or a drag's edge scroll.
+            let (offset, pull) = pull_step(self.anchor.offset, self.pull, wheel, max, at_top, at_bottom);
+            let (offset, _) = pull_step(offset, 0.0, dy - wheel, max, false, false);
+            self.anchor.offset = offset;
+            self.pull = pull;
+            if (offset <= 0.0 && self.scroll_remaining < 0.0)
+                || (offset >= max && self.scroll_remaining > 0.0)
+            {
+                self.scroll_remaining = 0.0;
+            }
+            let threshold = turn_threshold(self.em);
+            if self.pull >= threshold {
+                turn = Some(Turn::Next);
+            } else if self.pull <= -threshold {
+                turn = Some(Turn::Prev);
+            } else if self.pull != 0.0 && now - self.wheel_at > 0.12 {
+                // Let go short of the threshold: the text springs back.
+                self.pull = spring_back(self.pull, env.still);
+                ui.ctx().request_repaint();
+            }
+            if self.pull != 0.0 {
+                ui.ctx().request_repaint();
+            }
+            if let Some(t) = turn {
+                self.turn(ui, env, &geom, t);
+            }
+        } else {
+            self.anchor.offset += dy;
+            self.normalize(ui, env, &geom);
+        }
 
         // Paint chapters from the anchor down.
         let painter = ui.painter_at(rect);
@@ -621,8 +815,9 @@ impl Reader {
         }
         let selected: Vec<VerseRef> = self.selected_refs();
         let words = self.text_selection.map(|t| (t.span(), t.column()));
-        let mut y = rect.top() + self.top_pad - self.anchor.offset;
+        let mut y = rect.top() + self.top_pad - self.anchor.offset - self.pull;
         let mut c = Some(self.anchor.chapter);
+        let mut clicked_turn: Option<Turn> = None;
         let mut hit: Option<VerseRef> = None;
         let mut marker_hit: Option<VerseRef> = None;
         let mut first_visible: Option<(ChapterIdx, u8)> = None;
@@ -837,6 +1032,13 @@ impl Reader {
             }
             y += l.height;
             c = ch.next();
+            if paged {
+                clicked_turn = self.chapter_footer(ui, env, &geom, id, y, ch);
+                break;
+            }
+        }
+        if paged && self.pull < 0.0 {
+            self.pull_indicator(ui, env, rect, self.anchor.chapter);
         }
         if let Some(fv) = first_visible {
             self.location = fv;
@@ -943,7 +1145,126 @@ impl Reader {
             }
         }
 
-        self.paint_scrollbar(ui, &bar, &bar_resp, p, env);
+        let max = paged.then(|| self.paged_max(ui, env, &geom));
+        if let Some(t) = clicked_turn {
+            self.turn(ui, env, &geom, t);
+            ui.ctx().request_repaint();
+        }
+        self.paint_scrollbar(ui, &bar, &bar_resp, p, env, max);
+    }
+
+    /// Read by chapter: the furthest the chapter scrolls, its end (and the buttons under it) at
+    /// the reader's bottom edge.
+    fn paged_max(&mut self, ui: &Ui, env: &Env<'_>, geom: &Geometry) -> f32 {
+        let h = self.chapter_layout(ui, env, geom, self.anchor.chapter).height;
+        (self.top_pad + h + CHAPTER_FOOTER - self.viewport_h).max(0.0)
+    }
+
+    /// Opens the next chapter at its start, or the previous one at its end.
+    fn turn(&mut self, ui: &Ui, env: &Env<'_>, geom: &Geometry, to: Turn) {
+        let c = self.anchor.chapter;
+        let Some(target) = (match to {
+            Turn::Next => c.next(),
+            Turn::Prev => c.prev(),
+        }) else {
+            self.pull = 0.0;
+            return;
+        };
+        self.pending_jump = None;
+        self.deferred_jump = None;
+        self.centered = None;
+        self.scroll_remaining = 0.0;
+        self.pull = 0.0;
+        self.gesture.spent = true;
+        self.anchor = Anchor { chapter: target, offset: 0.0 };
+        if to == Turn::Prev {
+            self.anchor.offset = self.paged_max(ui, env, geom);
+        }
+        self.start_reading(target);
+    }
+
+    /// Records that reading begins at the top of `target`. `furthest_in_view` restarts too: the
+    /// footer button turns after this frame's painting set it for the chapter just left, and the
+    /// tracker ticks with it against the new chapter this same frame.
+    fn start_reading(&mut self, target: ChapterIdx) {
+        self.location = (target, 1);
+        self.furthest_in_view = 1;
+        self.selection = None;
+        self.text_selection = None;
+    }
+
+    /// The name a chapter is shown by, in the first column's translation ("Genesis 2").
+    fn chapter_name(env: &Env<'_>, c: ChapterIdx) -> String {
+        env.columns
+            .first()
+            .and_then(|id| env.library.get(id))
+            .map(|e| format!("{} {}", e.meta.ref_name(c.book()), c.chapter()))
+            .unwrap_or_else(|| c.display())
+    }
+
+    /// Under a chapter read by chapter (its end at `top`): buttons to the chapters either side,
+    /// and how far the text is pulled toward the next. Returns the button clicked.
+    fn chapter_footer(
+        &mut self,
+        ui: &mut Ui,
+        env: &Env<'_>,
+        geom: &Geometry,
+        id: Id,
+        top: f32,
+        ch: ChapterIdx,
+    ) -> Option<Turn> {
+        let p = env.theme.palette();
+        let row = Rect::from_min_size(pos2(geom.x0, top + 8.0), vec2(geom.total_w, 32.0));
+        if row.top() > ui.clip_rect().bottom() {
+            return None;
+        }
+        let mut clicked = None;
+        if let Some(prev) = ch.prev() {
+            let label = format!("‹  {}", Self::chapter_name(env, prev));
+            let w = crate::widgets::secondary_button_width(ui, &label);
+            let b = Rect::from_min_size(row.min, vec2(w, row.height()));
+            if crate::widgets::secondary_button(ui, p, b, &label, id.with("prev-chapter")).clicked() {
+                clicked = Some(Turn::Prev);
+            }
+        }
+        if let Some(next) = ch.next() {
+            let name = Self::chapter_name(env, next);
+            let label = format!("{name}  ›");
+            let w = crate::widgets::secondary_button_width(ui, &label);
+            let b = Rect::from_min_size(pos2(row.right() - w, row.top()), vec2(w, row.height()));
+            if crate::widgets::secondary_button(ui, p, b, &label, id.with("next-chapter")).clicked() {
+                clicked = Some(Turn::Next);
+            }
+            // Scrolling on: a hint, and a track that fills as the text is pulled.
+            let progress = (self.pull.max(0.0) / turn_threshold(self.em)).clamp(0.0, 1.0);
+            let hint = format!("Scroll on for {name}");
+            let cy = row.bottom() + 24.0;
+            ui.painter().text(
+                pos2(row.center().x, cy),
+                egui::Align2::CENTER_CENTER,
+                hint,
+                crate::theme::text::SMALL.font(),
+                if progress > 0.0 { p.ink_2 } else { p.ink_3 },
+            );
+            pull_track(ui, p, pos2(row.center().x, cy + 16.0), progress);
+        }
+        clicked
+    }
+
+    /// Above a chapter pulled down past its start: the chapter before, and how near it is.
+    fn pull_indicator(&self, ui: &Ui, env: &Env<'_>, rect: Rect, ch: ChapterIdx) {
+        let Some(prev) = ch.prev() else { return };
+        let p = env.theme.palette();
+        let progress = (-self.pull / turn_threshold(self.em)).clamp(0.0, 1.0);
+        let cy = rect.top() + self.toolbar + 14.0;
+        ui.painter().text(
+            pos2(rect.center().x, cy),
+            egui::Align2::CENTER_CENTER,
+            format!("Scroll on for {}", Self::chapter_name(env, prev)),
+            crate::theme::text::SMALL.font(),
+            p.ink_2.gamma_multiply(progress.max(0.3)),
+        );
+        pull_track(ui, p, pos2(rect.center().x, cy + 16.0), progress);
     }
 
     /// The place in the text at `pt`: in a block of verse text under it. While words are being
@@ -1044,9 +1365,14 @@ impl Reader {
         resp: &egui::Response,
         p: &crate::theme::Palette,
         env: &Env<'_>,
+        paged_max: Option<f32>,
     ) {
         let painter = ui.painter();
         let active = resp.hovered() || resp.dragged();
+        // Read by chapter, the scroller is the chapter's own; a chapter that fits has none.
+        if paged_max == Some(0.0) {
+            return;
+        }
         // Overlay scroller: visible while scrolling and for a moment after, or under the pointer.
         let since = ui.input(|i| i.time) - self.scrolled_at;
         let shown =
@@ -1060,17 +1386,22 @@ impl Reader {
         if active {
             painter.rect_filled(bar.expand(1.0), CornerRadius::same(6), p.fill.gamma_multiply(0.8));
         }
+        let thumb_color = if active { p.ink_2 } else { p.ink_3.gamma_multiply(0.7 * shown) };
+        if let Some(max) = paged_max {
+            let thumb_h = paged_thumb(bar.height(), self.viewport_h, max);
+            let frac = (self.anchor.offset / max).clamp(0.0, 1.0);
+            let ty = bar.top() + frac * (bar.height() - thumb_h);
+            let thumb = Rect::from_min_size(pos2(bar.left() + 2.0, ty), vec2(bar.width() - 4.0, thumb_h));
+            painter.rect_filled(thumb, CornerRadius::same(4), thumb_color);
+            return;
+        }
         let h = self.cache.get(&self.anchor.chapter).map_or(1.0, |c| c.layout.height.max(1.0));
         let frac =
             (self.anchor.chapter.0 as f32 + (self.anchor.offset / h).clamp(0.0, 1.0)) / CHAPTER_COUNT as f32;
         let thumb_h = 36.0;
         let ty = bar.top() + frac * (bar.height() - thumb_h);
         let thumb = Rect::from_min_size(pos2(bar.left() + 2.0, ty), vec2(bar.width() - 4.0, thumb_h));
-        painter.rect_filled(
-            thumb,
-            CornerRadius::same(4),
-            if active { p.ink_2 } else { p.ink_3.gamma_multiply(0.7 * shown) },
-        );
+        painter.rect_filled(thumb, CornerRadius::same(4), thumb_color);
         // Testament divider tick.
         let nt = bible_core::books::FIRST_NT_BOOK.first_chapter().0 as f32 / CHAPTER_COUNT as f32;
         let yy = bar.top() + nt * bar.height();
@@ -1080,13 +1411,7 @@ impl Reader {
         );
         if let Some(pos) = resp.hover_pos() {
             let f = ((pos.y - bar.top()) / bar.height()).clamp(0.0, 0.9999) * CHAPTER_COUNT as f32;
-            let c = ChapterIdx(f.floor() as u16);
-            let label = env
-                .columns
-                .first()
-                .and_then(|id| env.library.get(id))
-                .map(|e| format!("{} {}", e.meta.ref_name(c.book()), c.chapter()))
-                .unwrap_or_else(|| c.display());
+            let label = Self::chapter_name(env, ChapterIdx(f.floor() as u16));
             egui::Tooltip::always_open(
                 ui.ctx().clone(),
                 ui.layer_id(),
@@ -1097,6 +1422,21 @@ impl Reader {
                 ui.label(label);
             });
         }
+    }
+}
+
+/// The scroller's thumb for a chapter read by chapter: as tall as the share of it in view.
+fn paged_thumb(bar_h: f32, viewport_h: f32, max: f32) -> f32 {
+    (bar_h * viewport_h / (max + viewport_h).max(1.0)).clamp(36.0_f32.min(bar_h), bar_h)
+}
+
+/// A short track centred on `center` that fills as the text is pulled toward a chapter.
+fn pull_track(ui: &Ui, p: &crate::theme::Palette, center: Pos2, progress: f32) {
+    let track = Rect::from_center_size(center, vec2(96.0, 4.0));
+    ui.painter().rect_filled(track, CornerRadius::same(2), p.fill_strong);
+    if progress > 0.0 {
+        let fill = Rect::from_min_size(track.min, vec2(track.width() * progress, track.height()));
+        ui.painter().rect_filled(fill, CornerRadius::same(2), p.accent);
     }
 }
 
@@ -1182,7 +1522,18 @@ impl Geometry {
 
 #[cfg(test)]
 mod tests {
-    use super::centered_offset;
+    use super::{PULL_RESISTANCE, Reader, centered_offset, pull_step, spring_back};
+    use bible_core::books::ChapterIdx;
+
+    #[test]
+    fn a_turned_chapter_starts_from_its_first_verse_not_the_last_ones_furthest() {
+        let genesis_1 = ChapterIdx::FIRST;
+        let mut reader = Reader::new(genesis_1, 1);
+        reader.furthest_in_view = 31; // painted this frame, before the footer button turned
+        reader.start_reading(genesis_1.next().unwrap());
+        assert_eq!(reader.location.1, 1);
+        assert_eq!(reader.furthest_in_view, 1);
+    }
 
     /// Where a layout y lands on screen for an offset (as `Reader::show` paints).
     fn screen_y(y: f32, offset: f32, top_pad: f32) -> f32 {
@@ -1210,5 +1561,44 @@ mod tests {
         let offset = centered_offset((900.0, 2000.0), top_pad, toolbar, viewport_h, em);
         let first = screen_y(900.0, offset, top_pad);
         assert!((first - (toolbar + em * 2.2)).abs() < 0.01, "{first}");
+    }
+
+    #[test]
+    fn a_pull_let_go_springs_back_over_frames_or_at_once_with_reduce_motion() {
+        assert_eq!(spring_back(40.0, false), 40.0 * 0.72);
+        assert_eq!(spring_back(0.6, false), 0.0);
+        assert_eq!(spring_back(40.0, true), 0.0);
+    }
+
+    #[test]
+    fn scrolling_into_a_chapters_end_stops_there_without_pull() {
+        // The gesture began mid-chapter: it stops at the end and pulls nothing.
+        let (offset, pull) = pull_step(950.0, 0.0, 200.0, 1000.0, false, false);
+        assert_eq!((offset, pull), (1000.0, 0.0));
+    }
+
+    #[test]
+    fn a_gesture_begun_at_the_end_pulls_with_resistance() {
+        let (offset, pull) = pull_step(1000.0, 0.0, 100.0, 1000.0, false, true);
+        assert_eq!(offset, 1000.0);
+        assert!((pull - 100.0 * PULL_RESISTANCE).abs() < 1e-4, "{pull}");
+        // Only the part past the end becomes pull.
+        let (offset, pull) = pull_step(980.0, 0.0, 100.0, 1000.0, false, true);
+        assert_eq!(offset, 1000.0);
+        assert!((pull - 80.0 * PULL_RESISTANCE).abs() < 1e-4, "{pull}");
+    }
+
+    #[test]
+    fn scrolling_back_undoes_the_pull_before_moving_the_text() {
+        let (offset, pull) = pull_step(1000.0, 20.0, -20.0 / PULL_RESISTANCE - 30.0, 1000.0, false, true);
+        assert_eq!(pull, 0.0);
+        assert!((offset - 970.0).abs() < 1e-3, "{offset}");
+    }
+
+    #[test]
+    fn a_gesture_begun_at_the_start_pulls_upward() {
+        let (offset, pull) = pull_step(0.0, 0.0, -60.0, 1000.0, true, false);
+        assert_eq!(offset, 0.0);
+        assert!((pull + 60.0 * PULL_RESISTANCE).abs() < 1e-4, "{pull}");
     }
 }

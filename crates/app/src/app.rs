@@ -49,6 +49,8 @@ pub struct Settings {
     pub highlight_names: Vec<String>,
     pub reduce_motion: bool,
     pub flash_jumps: bool,
+    /// Read one chapter at a time, or scroll on through the whole Bible.
+    pub scrolling: crate::reader::Scrolling,
     /// Data: what exports include (highlights, notes, bookmarks, history), and automatic
     /// backups (on, and weekly rather than daily).
     pub export_include: [bool; 4],
@@ -97,6 +99,7 @@ impl Default for Settings {
             highlight_names: Vec::new(),
             reduce_motion: false,
             flash_jumps: true,
+            scrolling: Default::default(),
             shortcuts: Default::default(),
             export_include: [true, true, true, false],
             backup_auto: true,
@@ -1001,6 +1004,12 @@ impl BibleApp {
                 };
             }
             Action::ToggleRedLetters => self.settings.typo.red_letters = !self.settings.typo.red_letters,
+            Action::ToggleScrolling => {
+                self.settings.scrolling = match self.settings.scrolling {
+                    crate::reader::Scrolling::Chapter => crate::reader::Scrolling::Continuous,
+                    crate::reader::Scrolling::Continuous => crate::reader::Scrolling::Chapter,
+                };
+            }
             Action::Export(kind) => self.export(ctx, kind),
             Action::ImportStudy => self.import_study(ctx),
             Action::ImportTranslation => {
@@ -1140,10 +1149,7 @@ impl BibleApp {
                 let lh = self.settings.typo.size * self.settings.typo.line_height;
                 self.reader.scroll_by(n * lh);
             }
-            Action::ScrollPages(n) => {
-                let page = self.reader.page();
-                self.reader.scroll_by(n * page);
-            }
+            Action::ScrollPages(n) => self.reader.scroll_pages(n),
             Action::Toast(m) => self.toast(ctx, m),
             Action::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
         }
@@ -2777,6 +2783,8 @@ impl eframe::App for BibleApp {
                 online_generation: &self.online_gen,
                 toolbar: top,
                 resizing: self.sidebar_motion.moving(),
+                scrolling: self.settings.scrolling,
+                still: self.settings.reduce_motion || crate::motion::system_reduces_motion(),
             };
             let mut reader_ui = ui.new_child(egui::UiBuilder::new().max_rect(reader_rect));
             if let (Some(state), Some(retrying)) = (&self.offline, offline) {
@@ -3134,5 +3142,18 @@ mod tests {
         assert!(old.pinned_books.is_empty());
         assert_eq!(old.translation, "kjv");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_reader_scrolls_on_through_the_bible_unless_set_to_read_by_chapter() {
+        use super::Settings;
+        use crate::reader::Scrolling;
+        assert_eq!(Settings::default().scrolling, Scrolling::Continuous);
+        // Settings saved before the choice existed scroll on too.
+        let old: Settings = serde_json::from_str(r#"{"translation":"kjv"}"#).unwrap();
+        assert_eq!(old.scrolling, Scrolling::Continuous);
+        // A reader who chose by chapter keeps it.
+        let chosen: Settings = serde_json::from_str(r#"{"scrolling":"Chapter"}"#).unwrap();
+        assert_eq!(chosen.scrolling, Scrolling::Chapter);
     }
 }
