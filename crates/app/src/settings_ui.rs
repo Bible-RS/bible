@@ -23,6 +23,9 @@ use crate::sidebar::BookGrouping;
 use crate::theme::{self, Palette, Theme, text};
 use crate::widgets::{self, Button, Kind};
 
+#[path = "meaning_settings.rs"]
+mod meaning_settings;
+
 /// The window's width, its title bar and its tab strip (icon tabs 76 × 52, 12 pt below).
 const WIDTH: f32 = 720.0;
 const TITLE_BAR: f32 = 52.0;
@@ -1692,13 +1695,7 @@ fn reading(ui: &mut Ui, library: &Library, settings: &mut Settings, actions: &mu
     typo.red_letters = red;
     ui.add_space(24.0);
 
-    group_title(ui, p, "Search");
-    rows_card(ui, p, &[48.0], |ui, _, r| {
-        row_label(ui, p, r, "Meaning search", Some("Sends your query to Claude via the claude CLI"));
-        let right = pos2(r.right() - 16.0, r.center().y);
-        widgets::toggle(ui, p, right, ui.scope_id().with("meaning-search"), &mut settings.meaning_search);
-    });
-    ui.add_space(24.0);
+    meaning_settings::show(ui, p, library, &mut settings.meaning_search, &mut settings.meaning_api);
 
     // Footer: the fonts' licence, and a reset.
     let (r, _) = ui.allocate_exact_size(vec2(width, 32.0), Sense::hover());

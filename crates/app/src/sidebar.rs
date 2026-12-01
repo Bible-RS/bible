@@ -161,8 +161,8 @@ pub struct Sidebar {
     /// For a search that found nothing: a spelling that finds verses (query, count, first verse).
     suggestion: Option<(String, usize, u32)>,
     word_forms: word_forms_ui::WordForms,
-    /// Settings › Meaning search (the app sets it each frame).
-    pub meaning_opt_in: bool,
+    /// Settings › Meaning search: its provider, while it is on and configured (set each frame).
+    pub meaning_opt_in: Option<crate::meaning::Endpoint>,
     meaning: meaning_ui::Meaning,
 }
 
@@ -199,7 +199,7 @@ impl Sidebar {
             activity: (0, Activity::default()),
             suggestion: None,
             word_forms: Default::default(),
-            meaning_opt_in: false,
+            meaning_opt_in: None,
             meaning: Default::default(),
         }
     }
@@ -950,7 +950,7 @@ impl Sidebar {
             return;
         };
         if self.word_forms.poll(ui.ctx(), &t)
-            | self.meaning.poll(ui.ctx(), self.meaning_opt_in, &self.query, &t.meta.id)
+            | self.meaning.poll(self.meaning_opt_in.as_ref(), &self.query, &t.meta.id, self.scope)
         {
             self.key = None;
         }
@@ -970,7 +970,8 @@ impl Sidebar {
                 enter = i.key_pressed(Key::Enter);
             });
         }
-        if enter && !self.meaning.submit(ui.ctx(), &t, &self.query, self.scope, self.meaning_opt_in) {
+        if enter && !self.meaning.submit(ui.ctx(), &t, &self.query, self.scope, self.meaning_opt_in.as_ref())
+        {
             jump_to = self.results.get(self.selected).copied();
         }
         if step != 0 && !self.results.is_empty() {
@@ -1042,12 +1043,15 @@ impl Sidebar {
                     *whole_words = !*whole_words;
                 }
                 self.word_forms.controls(ui, p, &t.meta.id);
-                self.meaning.controls(ui, p, self.meaning_opt_in);
+                if self.meaning.controls(ui, p, self.meaning_opt_in.as_ref()) {
+                    // Ticked with a query in the field: ask now rather than wait for Enter there.
+                    self.meaning.submit(ui.ctx(), &t, &self.query, self.scope, self.meaning_opt_in.as_ref());
+                }
 
                 // Run the search when its inputs change (well under a millisecond on the KJV).
                 let key = (self.query.clone(), translation.to_string(), self.scope, *whole_words);
                 if self.key.as_ref() != Some(&key) || self.order_key != (self.current_first, book) {
-                    let out = match self.meaning.found(&self.query, &t.meta.id) {
+                    let out = match self.meaning.found(&self.query, &t.meta.id, self.scope) {
                         Some(found) => found,
                         None => self.word_forms.run(ui.ctx(), &t, &self.query, self.scope, *whole_words),
                     };

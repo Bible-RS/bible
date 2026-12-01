@@ -10,7 +10,7 @@
 //! bible-rs import-notes <export.json>
 //! bible-rs open bible://jhn.3.16-18
 //! bible-rs index <id>   (word-form search module; search --exact skips it)
-//! bible-rs meaning -t kr38 "<what the verse is about>"   (sends the query to Claude via `claude`)
+//! bible-rs meaning -t kr38 "<what the verse is about>"   (sends the query to the model API)
 //! ```
 
 use std::path::{Path, PathBuf};
