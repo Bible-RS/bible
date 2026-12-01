@@ -224,10 +224,10 @@ mod tests {
     // A few rows of STEPBible-Data (TAGNT and TBESG, cut down), © Tyndale House Cambridge /
     // STEPBible.org, CC BY 4.0.
     const WORDS: &str = concat!(
-        "Mat.1.1#03=NKO\tἸησοῦ (Iēsou)\tof Jesus\tG2424G=N-GSM-P\n",
-        "Jhn.3.16#03=NKO\tἠγάπησεν (ēgapēsen)\tloved\tG0025=V-AAI-3S\n",
-        "Jhn.3.16#05=NKO\tθεὸς (theos)\tGod\tG2316=N-NSM-T\n",
-        "Jhn.11.35#02=NKO\tἸησοῦς. (Iēsous)\tJesus.\tG2424G=N-NSM-P\n",
+        "Mat.1.1#03=NKO\tἸησοῦ (Iēsou)\tof Jesus\tG2424G=N-GSM-P\t-\tNA28+NA27+Tyn+SBL+WH+Treg+TR+Byz\n",
+        "Jhn.3.16#03=NKO\tἠγάπησεν (ēgapēsen)\tloved\tG0025=V-AAI-3S\t-\tNA28+NA27+Tyn+SBL+WH+Treg+TR+Byz\n",
+        "Jhn.3.16#05=NKO\tθεὸς (theos)\tGod\tG2316=N-NSM-T\t-\tNA28+NA27+Tyn+SBL+WH+Treg+TR+Byz\n",
+        "Jhn.11.35#02=NKO\tἸησοῦς. (Iēsous)\tJesus.\tG2424G=N-NSM-P\t-\tNA28+NA27+Tyn+SBL+WH+Treg+TR+Byz\n",
     );
     const LEXICON: &str = concat!(
         "G0025\tG0025 =\tG0025\tἀγαπάω\tagapaō\tG:V\tto love\t<b>ἀγαπάω</b><BR />to love\n",

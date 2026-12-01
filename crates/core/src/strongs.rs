@@ -125,11 +125,15 @@ fn hebrew_word(kind: &str, columns: &[&str]) -> Option<Word> {
     })
 }
 
-/// A TAGNT row: `Greek (translit)`, translation and `number=grammar` (joined with `+` when one
-/// word has several). Only Nestle-Aland's words are kept: the type has an `N` or `n`.
-fn greek_word(kind: &str, columns: &[&str]) -> Option<Word> {
-    let [greek, gloss, tags, ..] = columns else { return None };
-    if !kind.contains(['N', 'n']) {
+/// A TAGNT row: `Greek (translit)`, translation, `number=grammar` (joined with `+` when one word
+/// has several), dictionary form and the editions that have the word. With the word, whether
+/// NA27 and NA28 have it; `None` when neither does.
+fn greek_word(columns: &[&str]) -> Option<(Word, bool, bool)> {
+    let [greek, gloss, tags, _, editions, ..] = columns else { return None };
+    // Nestle-Aland's words, by edition: the row's type says `K`, not `N`, for the passages it
+    // prints in double brackets (John 7:53–8:11, Mark 16:9–20), which translations have.
+    let (na27, na28) = (editions.contains("NA27"), editions.contains("NA28"));
+    if !(na27 || na28) {
         return None;
     }
     let greek = greek.replace('¶', "");
@@ -140,13 +144,14 @@ fn greek_word(kind: &str, columns: &[&str]) -> Option<Word> {
         numbers.push(Number::parse(number)?);
         grammar.push(code.trim());
     }
-    Some(Word {
+    let word = Word {
         surface: surface.trim().to_string(),
         translit: translit.trim_end_matches(')').to_string(),
         gloss: gloss.replace('¶', "").trim().to_string(),
         numbers,
         grammar: grammar.join(" + "),
-    })
+    };
+    Some((word, na27, na28))
 }
 
 /// A lexicon entry.
@@ -200,17 +205,32 @@ fn plain(html: &str) -> String {
 
 impl Builder {
     /// Adds the word rows of a TAHOT or TAGNT file (the testament of a row's book says which);
-    /// the notes and headers around them are skipped.
+    /// the notes and headers around them are skipped. A Greek verse is one edition's words:
+    /// NA27's where NA28 lacks some of them, else NA28's (which then has all of NA27's).
     pub fn words(&mut self, text: &str) {
+        let mut greek: BTreeMap<u32, Vec<(Word, bool, bool)>> = BTreeMap::new();
         for line in text.lines() {
             let columns: Vec<&str> = line.split('\t').collect();
             let Some((v, kind)) = word_ref(columns[0]) else { continue };
-            let word = match v.book.testament() {
-                Testament::Old => hebrew_word(kind, &columns[1..]),
-                Testament::New => greek_word(kind, &columns[1..]),
-            };
-            if let Some(word) = word {
-                self.verses.entry(v.key()).or_default().push(word);
+            match v.book.testament() {
+                Testament::Old => {
+                    if let Some(word) = hebrew_word(kind, &columns[1..]) {
+                        self.verses.entry(v.key()).or_default().push(word);
+                    }
+                }
+                Testament::New => {
+                    if let Some(word) = greek_word(&columns[1..]) {
+                        greek.entry(v.key()).or_default().push(word);
+                    }
+                }
+            }
+        }
+        for (key, words) in greek {
+            let na27 = words.iter().any(|&(_, na27, na28)| na27 && !na28);
+            let kept: Vec<Word> =
+                words.into_iter().filter(|&(_, a, b)| if na27 { a } else { b }).map(|(w, ..)| w).collect();
+            if !kept.is_empty() {
+                self.verses.entry(key).or_default().extend(kept);
             }
         }
     }
@@ -441,12 +461,13 @@ mod tests {
         "Psa.3.1(3.2)#01=L\tיְ֭הוָה\tYah.weh\tO Yahweh\t{H3068G}\tHNpt\n",
     );
     const GREEK: &str = concat!(
-        "Jhn.3.16#03=NKO\tἠγάπησεν (ēgapēsen)\tloved\tG0025=V-AAI-3S\n",
-        "Jhn.3.16#07=NKO\tκόσμον, (kosmon)\tworld,\tG2889=N-ASM\n",
-        "Jhn.3.16#11=ko\tαὐτοῦ (autou)\tof him\tG0846=P-GSM\n",
-        "Act.2.11[2.10]#01=NKO\tἸουδαῖοί (Ioudaioi)\tJews\tG2453=N-NPM-PG\n",
-        "Act.2.14#03=no\tὁ (ho)\t<the>\tG3588=T-NSM\n",
-        "Act.4.25#14=NKO\tἱνατί (hinati)\tso why\tG2443=CONJ + G5101=I-NSN\n",
+        "Jhn.3.16#03=NKO\tἠγάπησεν (ēgapēsen)\tloved\tG0025=V-AAI-3S\tἀγαπάω=to love\tNA28+NA27+Tyn+SBL+WH+Treg+TR+Byz\n",
+        "Jhn.3.16#07=NKO\tκόσμον, (kosmon)\tworld,\tG2889=N-ASM\tκόσμος=world\tNA28+NA27+Tyn+SBL+WH+Treg+TR+Byz\n",
+        "Jhn.3.16#11=ko\tαὐτοῦ (autou)\tof him\tG0846=P-GSM\tαὐτός=he/she/it/self\tTreg+TR+Byz\n",
+        "Jhn.8.7#01=KO\tὡς (hōs)\tAs\tG5613=PRT\tὡς=which/how\tNA28+NA27+Tyn+WH+TR+Byz\n",
+        "Act.2.11[2.10]#01=NKO\tἸουδαῖοί (Ioudaioi)\tJews\tG2453=N-NPM-PG\tἸουδαῖος=Jewish \tNA28+NA27+Tyn+SBL+WH+Treg+TR+Byz\n",
+        "Act.2.14#03=no\tὁ (ho)\t<the>\tG3588=T-NSM\tὁ=the/this/who\tNA28+NA27+Tyn+SBL+WH+Treg\n",
+        "Act.4.25#14=NKO\tἱνατί (hinati)\tso why\tG2443=CONJ + G5101=I-NSN\tἵνα=in order that/to + τίς=which?\tNA28+NA27+Tyn+SBL+WH+Treg+TR+Byz\n",
     );
 
     // TBESG and TBESH rows with shortened definitions, same licence.
@@ -502,7 +523,7 @@ mod tests {
         assert_eq!(words(at("PSA", 3, 1)), pairs(&[("יְ֭הוָה", "H3068G")]));
         assert_eq!(words(at("PSA", 3, 2)), pairs(&[]));
 
-        // Only Nestle-Aland words: αὐτοῦ (type ko) is left out.
+        // Only Nestle-Aland words: αὐτοῦ, in the Textus Receptus but not there, is left out.
         assert_eq!(words(at("JHN", 3, 16)), pairs(&[("ἠγάπησεν", "G0025"), ("κόσμον,", "G2889")]));
         let loved = &s.words(at("JHN", 3, 16))[0];
         assert_eq!((loved.translit.as_str(), loved.gloss.as_str()), ("ēgapēsen", "loved"));
@@ -510,11 +531,30 @@ mod tests {
         // A reference in square brackets is the KJV's.
         assert_eq!(words(at("ACT", 2, 10)), pairs(&[("Ἰουδαῖοί", "G2453")]));
         assert_eq!(words(at("ACT", 2, 11)), pairs(&[]));
-        // A lower-case n is a Nestle-Aland word too.
+        // The editions decide, not the type: John 8 (type KO) is in Nestle-Aland, in brackets.
+        assert_eq!(words(at("JHN", 8, 7)), pairs(&[("ὡς", "G5613")]));
         assert_eq!(words(at("ACT", 2, 14)), pairs(&[("ὁ", "G3588")]));
         // Two words written as one keep both numbers.
         assert_eq!(words(at("ACT", 4, 25)), pairs(&[("ἱνατί", "G2443 G5101")]));
         assert_eq!(s.words(at("ACT", 4, 25))[0].grammar, "CONJ + I-NSN");
+    }
+
+    #[test]
+    fn a_verse_is_one_editions_words() {
+        // Acts 16:12 in TAGNT (cut down, same licence): NA27 reads πρώτης μερίδος τῆς, NA28 τῆς
+        // μερίδος. Not both: NA27's, as NA28 lacks some of its words.
+        let mut b = Builder::default();
+        b.words(concat!(
+            "Act.16.12#05=NKO\tἐστὶν (estin)\tis\tG1510=V-PAI-3S\tεἰμί=to be\tNA28+NA27+Tyn+SBL+WH+Treg+TR+Byz\n",
+            "Act.16.12#06=N(k)O\tπρώτης (prōtēs)\t[the] leading [city]\tG4413J=A-GSF-S\tπρῶτος=first\tNA27\n",
+            "Act.16.12#07=ko\tτῆς (tēs)\tof the\tG3588=T-GSF\tὁ=the/this/who\tNA28+Tyn+SBL+WH+Treg+TR+Byz\n",
+            "Act.16.12#08=NKO\tμερίδος (meridos)\tdistrict\tG3310=N-GSF\tμερίς=part\tNA28+NA27+Tyn+SBL+WH+Treg+TR+Byz\n",
+            "Act.16.12#09=NK\tτῆς (tēs)\t<the>\tG3588=T-GSF\tὁ=the/this/who\tNA27+TR+Byz\n",
+            "Act.16.12#10=NKO\tΜακεδονίας (Makedonias)\tof Macedonia\tG3109=N-GSF-L\tΜακεδονία=Macedonia\tNA28+NA27+Tyn+SBL+WH+Treg+TR+Byz\n",
+        ));
+        let s = b.finish();
+        let acts: Vec<String> = s.words(at("ACT", 16, 12)).iter().map(|w| w.surface.clone()).collect();
+        assert_eq!(acts, ["ἐστὶν", "πρώτης", "μερίδος", "τῆς", "Μακεδονίας"]);
     }
 
     fn number(s: &str) -> Number {
