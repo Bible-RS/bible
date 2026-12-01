@@ -23,6 +23,8 @@ use crate::book_filter;
 use crate::theme::{self, Palette, Theme, text};
 use crate::widgets;
 
+#[path = "meaning_ui.rs"]
+mod meaning_ui;
 #[path = "word_forms_ui.rs"]
 mod word_forms_ui;
 
@@ -159,6 +161,9 @@ pub struct Sidebar {
     /// For a search that found nothing: a spelling that finds verses (query, count, first verse).
     suggestion: Option<(String, usize, u32)>,
     word_forms: word_forms_ui::WordForms,
+    /// Settings › Meaning search (the app sets it each frame).
+    pub meaning_opt_in: bool,
+    meaning: meaning_ui::Meaning,
 }
 
 impl Sidebar {
@@ -194,6 +199,8 @@ impl Sidebar {
             activity: (0, Activity::default()),
             suggestion: None,
             word_forms: Default::default(),
+            meaning_opt_in: false,
+            meaning: Default::default(),
         }
     }
 
@@ -942,10 +949,13 @@ impl Sidebar {
             );
             return;
         };
-        if self.word_forms.poll(ui.ctx(), &t) {
+        if self.word_forms.poll(ui.ctx(), &t)
+            | self.meaning.poll(ui.ctx(), self.meaning_opt_in, &self.query, &t.meta.id)
+        {
             self.key = None;
         }
         let mut jump_to: Option<u32> = None;
+        let mut enter = false;
         // The query lives in the toolbar's field; arrow keys and return drive the results, and the
         // reader's result navigator steps through them.
         let mut step = std::mem::take(&mut self.pending_step);
@@ -957,10 +967,11 @@ impl Sidebar {
                 if i.consume_key(egui::Modifiers::NONE, Key::ArrowUp) {
                     step -= 1;
                 }
-                if i.key_pressed(Key::Enter) {
-                    jump_to = self.results.get(self.selected).copied();
-                }
+                enter = i.key_pressed(Key::Enter);
             });
+        }
+        if enter && !self.meaning.submit(ui.ctx(), &t, &self.query, self.scope, self.meaning_opt_in) {
+            jump_to = self.results.get(self.selected).copied();
         }
         if step != 0 && !self.results.is_empty() {
             self.selected =
@@ -1031,11 +1042,15 @@ impl Sidebar {
                     *whole_words = !*whole_words;
                 }
                 self.word_forms.controls(ui, p, &t.meta.id);
+                self.meaning.controls(ui, p, self.meaning_opt_in);
 
                 // Run the search when its inputs change (well under a millisecond on the KJV).
                 let key = (self.query.clone(), translation.to_string(), self.scope, *whole_words);
                 if self.key.as_ref() != Some(&key) || self.order_key != (self.current_first, book) {
-                    let out = self.word_forms.run(ui.ctx(), &t, &self.query, self.scope, *whole_words);
+                    let out = match self.meaning.found(&self.query, &t.meta.id) {
+                        Some(found) => found,
+                        None => self.word_forms.run(ui.ctx(), &t, &self.query, self.scope, *whole_words),
+                    };
                     let mut verses = out.verses;
                     if self.current_first && out.full.is_none() {
                         // Stable: this book's hits first, the rest in canonical order.
@@ -1048,8 +1063,9 @@ impl Sidebar {
                     self.selected = 0;
                     let query = Query::parse(&self.query, *whole_words);
                     self.entries = Arc::new(
-                        self.word_forms
+                        self.meaning
                             .entries(ui, &t, &self.results)
+                            .or_else(|| self.word_forms.entries(ui, &t, &self.results))
                             .unwrap_or_else(|| result_entries(ui, &t, &self.results, &query)),
                     );
                     self.suggestion = if self.results.is_empty() {
@@ -1072,9 +1088,13 @@ impl Sidebar {
 
                 let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
                 let n = self.results.len();
-                let books = self.word_forms.books(&t, &self.results).unwrap_or_else(|| {
-                    self.entries.iter().filter(|e| matches!(e.kind, EntryKind::Header(..))).count()
-                });
+                let books = self
+                    .meaning
+                    .books(&t, &self.results)
+                    .or_else(|| self.word_forms.books(&t, &self.results))
+                    .unwrap_or_else(|| {
+                        self.entries.iter().filter(|e| matches!(e.kind, EntryKind::Header(..))).count()
+                    });
                 let summary = format!(
                     "{} {} in {} {}",
                     group(n),
@@ -1168,6 +1188,9 @@ impl Sidebar {
                         );
                     }
                     EntryKind::Group(every, count) => word_forms_ui::paint_group(ui, p, r, every, count),
+                    EntryKind::Source(suggested, count) => {
+                        meaning_ui::paint_group(ui, p, r, suggested, count)
+                    }
                     EntryKind::Item(i, rows) => {
                         let vi = self.results[i];
                         let Some(v) = t.verse_view(vi) else { continue };
@@ -1201,8 +1224,11 @@ impl Sidebar {
                             p.ink_3,
                         );
                         let text = v.plain_text();
-                        let ranges =
-                            self.word_forms.ranges(&t, vi).unwrap_or_else(|| hit_ranges(&text, &query));
+                        let ranges = self
+                            .meaning
+                            .ranges(vi)
+                            .or_else(|| self.word_forms.ranges(&t, vi))
+                            .unwrap_or_else(|| hit_ranges(&text, &query));
                         let (job, hits) = snippet_layout(&text, ranges, inner.width(), rows as usize, theme);
                         paint_snippet(ui.painter(), p, pos2(inner.left(), inner.top() + 20.0), job, &hits);
                         if resp.clicked() {
@@ -1883,6 +1909,8 @@ enum EntryKind {
     Item(usize, u8),
     /// A word-form search's group: every word (`true`) or some of them, and its size.
     Group(bool, usize),
+    /// A meaning search's group: suggested by the model (`true`) or found with its words.
+    Source(bool, usize),
 }
 
 #[derive(Clone, Copy)]

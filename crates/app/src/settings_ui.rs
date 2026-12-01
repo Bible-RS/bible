@@ -1692,6 +1692,14 @@ fn reading(ui: &mut Ui, library: &Library, settings: &mut Settings, actions: &mu
     typo.red_letters = red;
     ui.add_space(24.0);
 
+    group_title(ui, p, "Search");
+    rows_card(ui, p, &[48.0], |ui, _, r| {
+        row_label(ui, p, r, "Meaning search", Some("Sends your query to Claude via the claude CLI"));
+        let right = pos2(r.right() - 16.0, r.center().y);
+        widgets::toggle(ui, p, right, ui.scope_id().with("meaning-search"), &mut settings.meaning_search);
+    });
+    ui.add_space(24.0);
+
     // Footer: the fonts' licence, and a reset.
     let (r, _) = ui.allocate_exact_size(vec2(width, 32.0), Sense::hover());
     ui.painter().text(
