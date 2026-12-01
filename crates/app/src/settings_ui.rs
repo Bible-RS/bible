@@ -2107,7 +2107,7 @@ fn about(ui: &mut Ui, p: &Palette) {
     ui.painter().text(
         r.center(),
         Align2::CENTER_CENTER,
-        "No accounts, no tracking, no network unless you add an online translation.",
+        "No accounts, no tracking. Online only for updates and what you ask for.",
         text::SMALL.font(),
         p.ink_3,
     );
