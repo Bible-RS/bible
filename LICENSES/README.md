@@ -6,23 +6,37 @@ object specs, which are CC BY 4.0.
 
 ## Bundled Bible translations — all public domain
 
-Each translation is converted from the eBible.org USFM edition by `cargo run -p xtask -- build-data`.
-The download URL and SHA-256 of every source archive are pinned in `xtask/src/main.rs` and recorded
-in each translation's metadata (shown in Settings → Translations). Footnotes, cross-references,
-Strong's numbers and introductions are dropped; the verse text itself is unchanged.
+All are converted by `cargo run -p xtask -- build-data`. The download URL and SHA-256 of every
+source archive are pinned (`xtask/src/main.rs` for eBible.org, `xtask/src/sword.rs` for CrossWire)
+and recorded in each translation's metadata (shown in Settings → Translations). The seven English
+translations come from eBible.org's USFM editions: footnotes, cross-references, Strong's numbers
+and introductions are dropped; the verse text itself is unchanged. KR38 comes from a CrossWire
+SWORD module (see below). The desktop and iOS apps carry all eight; the web reader leaves KR38 out.
 
-| Id | Translation | Source (eBible.org id) | Status | Notes |
+| Id | Translation | Source | Status | Notes |
 |---|---|---|---|---|
-| `kjv` | King James Version (1769 Oxford standard text) | `eng-kjv2006` | Public domain | Outside the UK. In the United Kingdom the KJV is under perpetual Crown letters patent (printing/importing printed copies needs permission from the Queen's/King's Printers: Cambridge UP, Oxford UP, Collins). eBible.org: "This royal decree has no effect outside of the UK, where this work is firmly in the Public Domain." |
-| `web` | World English Bible (2020 stable text, 66 books) | `engwebp` | Public domain | Dedicated to the public domain by its translators. "World English Bible" is a trademark of eBible.org; the name may only be used for unmodified text. bible-rs does not alter the words (it only omits footnotes), so the name is kept. |
-| `bsb` | Berean Standard Bible | `engbsb` | Public domain | Dedicated to the public domain by BSB Publishing / the Berean Bible Translation Committee on April 30, 2023 ("This text of God's Word has been dedicated to the public domain"). |
-| `asv` | American Standard Version (1901) | `eng-asv` | Public domain | Published 1901; copyright long expired. |
-| `ylt` | Young's Literal Translation (1898) | `engylt` | Public domain | Robert Young; published 1862/1898. |
-| `dby` | Darby Translation (1890) | `engDBY` | Public domain | J. N. Darby; published 1867/1890. |
-| `wbs` | Webster Bible (1833) | `engwebster` | Public domain | Noah Webster's revision of the KJV. |
+| `kjv` | King James Version (1769 Oxford standard text) | eBible.org `eng-kjv2006` | Public domain | Outside the UK. In the United Kingdom the KJV is under perpetual Crown letters patent (printing/importing printed copies needs permission from the Queen's/King's Printers: Cambridge UP, Oxford UP, Collins). eBible.org: "This royal decree has no effect outside of the UK, where this work is firmly in the Public Domain." |
+| `web` | World English Bible (2020 stable text, 66 books) | eBible.org `engwebp` | Public domain | Dedicated to the public domain by its translators. "World English Bible" is a trademark of eBible.org; the name may only be used for unmodified text. bible-rs does not alter the words (it only omits footnotes), so the name is kept. |
+| `bsb` | Berean Standard Bible | eBible.org `engbsb` | Public domain | Dedicated to the public domain by BSB Publishing / the Berean Bible Translation Committee on April 30, 2023 ("This text of God's Word has been dedicated to the public domain"). |
+| `asv` | American Standard Version (1901) | eBible.org `eng-asv` | Public domain | Published 1901; copyright long expired. |
+| `ylt` | Young's Literal Translation (1898) | eBible.org `engylt` | Public domain | Robert Young; published 1862/1898. |
+| `dby` | Darby Translation (1890) | eBible.org `engDBY` | Public domain | J. N. Darby; published 1867/1890. |
+| `wbs` | Webster Bible (1833) | eBible.org `engwebster` | Public domain | Noah Webster's revision of the KJV. |
+| `kr38` | Pyhä Raamattu (1933/38), Finnish | CrossWire `FinPR` | Public domain | The Finnish translation authorized by the Evangelical Lutheran Church of Finland in 1933 (OT) and 1938 (NT). |
 
 eBible.org's catalogue (`translations.csv`) and each archive's `copr.htm` state "Public Domain" for
-every source above; copies of those statements are reproduced in [`bibles.md`](bibles.md).
+every eBible.org source above; copies of those statements are reproduced in [`bibles.md`](bibles.md).
+
+### KR38 (CrossWire FinPR)
+
+* Source: <https://crosswire.org/ftpmirror/pub/sword/packages/rawzip/FinPR.zip>, SHA-256
+  `a568258b7c809c1ad1c5dc7b3bdb7141d99c643919c77762488e0c83c0009314`.
+* The module's `.conf` declares `DistributionLicense=Public Domain`. Its English description,
+  stored as the translation's copyright line: "Finnish Bible authorized by Evangelical Lutheran
+  Church of Finland in 1933 (OT) and 1938 (NT). In public domain."
+* Converted with the same SWORD importer users get: `{chapter:verse}` references in the text are
+  left out, and verses are placed on the app's KJV grid (the module is NRSV-numbered, with Psalm 13
+  numbered the German way).
 
 ### Considered and not bundled
 
@@ -35,6 +49,21 @@ every source above; copies of those statements are reproduced in [`bibles.md`](b
 * **NLT, NASB, LSB, ESV, NIV, NKJV and any other copyrighted translation** — never bundled: no
   text, no derived index, no test fixtures. They can be imported from a file the user owns or
   fetched with the user's own API key (see the README).
+* **KR92** (Pyhä Raamattu, 1992) — copyrighted; see below.
+
+## KR92: never bundled
+
+The Finnish 1992 translation is © Kirkon keskusrahasto (the Church Central Fund). The terms in
+CrossWire's `FinPR92` module let a reader fetch the text for personal use and forbid copying and
+redistributing it; permission to distribute was granted to CrossWire only. So neither the text nor
+anything derived from it (word index, embeddings, similar-verse lists, test fixtures, release
+files) is in this repository or in any build.
+
+The user can fetch it: Settings → Translations → Install from CrossWire, or
+`bible-rs install kr92`. Either downloads
+<https://crosswire.org/ftpmirror/pub/sword/packages/rawzip/FinPR92.zip> from CrossWire into memory,
+checks it against the SHA-256 pinned in `crates/core/src/catalog.rs`, shows the module's own terms
+and imports it into the user's data folder only after they accept them.
 
 ## SWORD verse counts (German versification)
 
@@ -72,6 +101,35 @@ notice is [`objects/LICENSE`](../objects/LICENSE) and the legal code is
 [`CC-BY-4.0.txt`](CC-BY-4.0.txt). Credit them as:
 
 > Ark of the Covenant specs and 3D models © 2026 Micky (github.com/michaelshimeles) / bible-rs contributors, licensed CC BY 4.0, https://github.com/michaelshimeles/bible
+
+## Data packs (desktop app)
+
+The desktop app carries one data file in `data/packs/`. A module of the same kind in the user's
+data folder (made by `bible-rs index`) takes the bundled one's place. The iOS and web builds don't
+carry it.
+
+| File | Contents | Licence | Pinned version |
+|---|---|---|---|
+| `kr38.words.zst` | KR38's word forms and base forms | Voikko analysis output; no lexicon | bundled KR38, Voikko 4.3.3 |
+
+### KR38 word index
+
+* The word forms that occur in the bundled KR38, with the base forms the Voikko helper
+  (`voikko-morph`, then named `palette-lang-voikko`, 0.1.0, Voikko 4.3.3) returned for them: analysis output only.
+* No Voikko dictionary, rules or code is in the pack, the repository or any build. libvoikko and
+  voikko-fi are GPL; bible-rs reaches them only through the helper, a separate program.
+
+### Building the KR38 word index
+
+It needs the Voikko helper, so a maintainer builds it by hand, under an empty data folder, and
+rebuilds it when the bundled KR38 changes (`KR38_FINGERPRINT` in
+[`crates/app/src/packs.rs`](../crates/app/src/packs.rs), checked by a test). The recipe:
+
+```text
+export BIBLE_RS_HOME=$(mktemp -d)
+bible-rs index kr38
+cp "$BIBLE_RS_HOME/search/kr38.words.zst" data/packs/
+```
 
 ## Test fixtures
 
