@@ -251,7 +251,6 @@ impl Drop for Analyzer {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     const READY_NEW: &str = r#"{"type":"ready","protocol":"voikko-morph","version":1,"lang":"fi","program":"fake","program_version":"9","analyzer":"fake","analyzer_version":"1","features":["wordbases","participle"]}"#;
     const READY_OLD: &str = r#"{"type":"ready","protocol":"voikko-morph","version":1,"lang":"fi","program":"fake","program_version":"0.1.0","analyzer":"fake","analyzer_version":"1"}"#;
@@ -281,9 +280,23 @@ NR == 1 {{ print "{ready}"; fflush(); next }}
             log = log.display()
         );
         let path = dir.join("fake-helper");
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_executable(&path, &script);
         path
+    }
+
+    /// Writes a script another process can run at once. This process never opens the file for
+    /// writing: a test forking on another thread would inherit that descriptor, and running the
+    /// script while the fork holds it fails with "Text file busy". Renaming a finished file into
+    /// place would not help, as the descriptor follows the file.
+    fn write_executable(path: &Path, script: &str) {
+        let mut writer = Command::new("/bin/sh")
+            .args(["-c", r#"cat > "$1" && chmod 755 "$1""#, "sh"])
+            .arg(path)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        writer.stdin.take().unwrap().write_all(script.as_bytes()).unwrap();
+        assert!(writer.wait().unwrap().success(), "could not write {}", path.display());
     }
 
     fn temp_dir(name: &str) -> PathBuf {
@@ -316,8 +329,7 @@ NR == 1 {{ print "{ready}"; fflush(); next }}
         let dir = temp_dir("stuck");
         let path = dir.join("stuck-helper");
         // Answers the handshake, then reads nothing more.
-        std::fs::write(&path, format!("#!/bin/sh\nread line\necho '{READY_NEW}'\nexec sleep 30\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_executable(&path, &format!("#!/bin/sh\nread line\necho '{READY_NEW}'\nexec sleep 30\n"));
         let mut a = Analyzer::spawn(&path).unwrap();
         a.batch_timeout = Duration::from_millis(300);
         // More than a pipe holds, so that writing the request blocks.
