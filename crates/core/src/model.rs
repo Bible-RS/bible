@@ -87,9 +87,9 @@ impl TranslationMeta {
         }
     }
 
-    /// Finnish by language tag; the SWORD imports of KR38/KR92 were tagged "en", so their ids count.
+    /// Finnish by language tag.
     fn is_finnish(&self) -> bool {
-        crate::book_names_fi::is_finnish_tag(&self.language) || matches!(self.id.as_str(), "kr38" | "kr92")
+        crate::book_names_fi::is_finnish_tag(&self.language)
     }
 
     /// Book name for a chapter or verse reference ("Psalm 23", not "Psalms 23").
