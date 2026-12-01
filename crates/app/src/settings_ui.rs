@@ -2090,10 +2090,11 @@ fn about(ui: &mut Ui, p: &Palette) {
             ("WEB", "Public domain · “World English Bible” is a trademark of eBible.org"),
             ("BSB", "Dedicated to the public domain, 2023"),
             ("ASV · YLT · DBY · WBS", "Public domain"),
+            ("KR38", "Public domain · Finnish, 1933/38"),
         ],
     );
     ui.add_space(8.0);
-    footnote(ui, p, "Source texts: eBible.org USFM editions, pinned by SHA-256.");
+    footnote(ui, p, "Source texts: eBible.org USFM editions and CrossWire’s KR38 module, pinned by SHA-256.");
     ui.add_space(24.0);
     group_title(ui, p, "Fonts");
     licences(ui, &[("Literata", "SIL Open Font License 1.1"), ("Inter", "SIL Open Font License 1.1")]);

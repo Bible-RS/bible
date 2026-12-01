@@ -898,10 +898,11 @@ pub fn translation_info(bytes: &[u8]) -> Result<JsValue, JsError> {
     to_js(&TranslationInfo::new(&meta, format::decoded_len(bytes)))
 }
 
-/// The bundled translations' ids, in the order they're offered.
+/// The bundled translations' ids, in the order they're offered. The Finnish KR38 is left out: the
+/// site's pages are in English.
 #[wasm_bindgen(js_name = bundledTranslations)]
 pub fn bundled_translations() -> Vec<String> {
-    bundled::IDS.iter().map(|s| s.to_string()).collect()
+    bundled::IDS.iter().filter(|id| **id != "kr38").map(|s| s.to_string()).collect()
 }
 
 /// The 66 books of the canonical grid.
@@ -1128,4 +1129,14 @@ fn utf16_ranges(text: &str, ranges: &[Range<usize>]) -> Vec<[u32; 2]> {
             Some([start, start + len])
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_site_offers_the_bundled_translations_without_the_finnish_one() {
+        assert_eq!(bundled_translations(), ["kjv", "web", "bsb", "asv", "ylt", "dby", "wbs"]);
+    }
 }

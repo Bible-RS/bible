@@ -13,7 +13,7 @@ use crate::format;
 use crate::model::{Translation, TranslationMeta};
 
 /// The bundled translations, in the order they are offered to the reader.
-pub const IDS: &[&str] = &["kjv", "web", "bsb", "asv", "ylt", "dby", "wbs"];
+pub const IDS: &[&str] = &["kjv", "web", "bsb", "asv", "ylt", "dby", "wbs", "kr38"];
 
 #[cfg(feature = "bundled")]
 macro_rules! bbl {
@@ -28,8 +28,16 @@ macro_rules! bbl {
 
 /// `(id, compressed bytes)`, in the order of [`IDS`].
 #[cfg(feature = "bundled")]
-pub static BUNDLED: &[(&str, &[u8])] =
-    &[bbl!("kjv"), bbl!("web"), bbl!("bsb"), bbl!("asv"), bbl!("ylt"), bbl!("dby"), bbl!("wbs")];
+pub static BUNDLED: &[(&str, &[u8])] = &[
+    bbl!("kjv"),
+    bbl!("web"),
+    bbl!("bsb"),
+    bbl!("asv"),
+    bbl!("ylt"),
+    bbl!("dby"),
+    bbl!("wbs"),
+    bbl!("kr38"),
+];
 
 pub const DEFAULT_ID: &str = "kjv";
 
@@ -43,6 +51,7 @@ pub fn year(id: &str) -> Option<u16> {
         "ylt" => 1898,
         "dby" => 1890,
         "wbs" => 1833,
+        "kr38" => 1938,
         _ => return None,
     })
 }
@@ -57,6 +66,7 @@ pub fn description(id: &str) -> Option<&'static str> {
         "ylt" => "Very literal · 1898",
         "dby" => "Literal · 1890",
         "wbs" => "Revision of the KJV · 1833",
+        "kr38" => "Finnish · 1933/38",
         _ => return None,
     })
 }
@@ -86,6 +96,8 @@ mod tests {
     #[test]
     fn every_bundled_translation_is_complete_and_public_domain() {
         assert_eq!(BUNDLED.iter().map(|(id, _)| *id).collect::<Vec<_>>(), IDS);
+        assert_eq!((IDS.last(), year("kr38")), (Some(&"kr38"), Some(1938)));
+        assert!(description("kr38").is_some());
         for (id, _) in BUNDLED {
             let t = load(id).unwrap();
             assert_eq!(t.meta.id, *id);
@@ -96,7 +108,11 @@ mod tests {
                 assert!(t.has_chapter(c), "{id} is missing {}", c.display());
             }
             let first = t.find(VerseRef::new(BookId::GENESIS, 1, 1)).unwrap();
-            assert!(first.text.contains("beginning"), "{id}: {}", first.text);
+            let opens = match t.meta.language.as_str() {
+                "fi" => first.text.starts_with("Alussa"),
+                _ => first.text.contains("beginning"),
+            };
+            assert!(opens, "{id}: {}", first.text);
         }
     }
 
