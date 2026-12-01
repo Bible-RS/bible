@@ -75,7 +75,7 @@ notice is [`objects/LICENSE`](../objects/LICENSE) and the legal code is
 
 ## Data packs (desktop app)
 
-The desktop app carries two data files in `data/packs/`. A module of the same kind in the user's
+The desktop app carries three data files in `data/packs/`. A module of the same kind in the user's
 data folder (made by `bible-rs … import`) takes the bundled one's place. The iOS and web builds
 carry none of them.
 
@@ -83,8 +83,9 @@ carry none of them.
 |---|---|---|---|
 | `openbible.xrefs.zst` | Cross-references | CC BY 4.0 | SHA-256 of the downloaded zip |
 | `stepbible.strongs.zst` | Original-language words and lexicon | CC BY 4.0 | STEPBible-Data commit `5de0a47f` |
+| `kr38.similar.zst` | KR38's similar verses | computed from public-domain text with an Apache-2.0 model | model revision `4328cf26` |
 
-Both are rebuilt by `cargo run -p xtask -- build-data` from sources pinned in
+The first two are rebuilt by `cargo run -p xtask -- build-data` from sources pinned in
 [`xtask/src/packs.rs`](../xtask/src/packs.rs).
 
 ### Cross-references (OpenBible.info): CC BY 4.0
@@ -116,6 +117,31 @@ bundled data with the user's own download.
 
 The tests of `crates/core/src/strongs.rs` and `crates/app/src/strongs_cli.rs` contain a few rows
 of that data, cut down and with shortened definitions, under the same licence.
+
+### KR38 similar verses
+
+* Model:
+  [`sentence-transformers/paraphrase-multilingual-mpnet-base-v2`](https://huggingface.co/sentence-transformers/paraphrase-multilingual-mpnet-base-v2),
+  Apache-2.0, revision `4328cf26390c98c5e3c738b4460a05b95f4911f5` (pinned in
+  `scripts/similar-verses.py`; the pack records the model and revision, and the app shows them under
+  the list).
+* Input: the KR38 text, without psalm titles.
+* The pack holds verse pairs and their similarity scores. No model weights or code are shipped.
+
+### Building the similar-verses pack
+
+It needs the model, so a maintainer builds it by hand, under an empty data folder, from KR38
+imported from CrossWire's [FinPR module](https://crosswire.org/ftpmirror/pub/sword/packages/rawzip/FinPR.zip).
+The recipe:
+
+```text
+export BIBLE_RS_HOME=$(mktemp -d)
+bible-rs import FinPR.zip --id kr38
+bible-rs similar export -t kr38 > "$BIBLE_RS_HOME/kr38.jsonl"
+uv run scripts/similar-verses.py "$BIBLE_RS_HOME/kr38.jsonl" "$BIBLE_RS_HOME/similar.tsv"
+bible-rs similar import "$BIBLE_RS_HOME/similar.tsv"
+cp "$BIBLE_RS_HOME/similar/kr38.similar.zst" data/packs/
+```
 
 ## Test fixtures
 

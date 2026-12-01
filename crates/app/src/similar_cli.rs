@@ -1,9 +1,10 @@
 //! "Similar" verses ([`bible_core::similar`]), precomputed with a sentence model by
-//! `scripts/similar-verses.py`, which needs no model in the app:
+//! `scripts/similar-verses.py`, which needs no model in the app. Those of KR38 are bundled
+//! ([`crate::packs`]); a reader's own replace them:
 //!
 //! ```text
-//! bible-rs similar export -t kr38 > verses.jsonl      (one {"key","ref","text"} per verse)
-//! uv run scripts/similar-verses.py verses.jsonl similar.tsv
+//! bible-rs similar export -t kr38 > kr38.jsonl        (one {"key","ref","text"} per verse)
+//! uv run scripts/similar-verses.py kr38.jsonl similar.tsv
 //! bible-rs similar import similar.tsv                 (into <data>/similar/<translation>.similar.zst)
 //! ```
 //!
@@ -21,6 +22,8 @@ use bible_core::model::{MarkKind, VerseView};
 use bible_core::similar::Similar;
 use bible_core::{Translation, VerseRef};
 
+use crate::ref_label::ref_label;
+
 /// Translations whose text must never go to the tool (personal-use only).
 const NOT_EXPORTED: &[&str] = &["kr92"];
 
@@ -28,8 +31,8 @@ const NOT_EXPORTED: &[&str] = &["kr92"];
 const TITLE_IN_VERSE_1: &str = "kr38";
 
 /// For the reader who has no module yet.
-pub const HOW_TO_BUILD: &str = "No similar verses yet. Build them: bible-rs similar export -t kr38 > verses.jsonl; \
-     uv run scripts/similar-verses.py verses.jsonl similar.tsv; bible-rs similar import similar.tsv";
+pub const HOW_TO_BUILD: &str = "No similar verses yet. Build them: bible-rs similar export -t kr38 > kr38.jsonl; \
+     uv run scripts/similar-verses.py kr38.jsonl similar.tsv; bible-rs similar import similar.tsv";
 
 /// `<data>/similar/`.
 pub fn dir(data_dir: &Path) -> PathBuf {
@@ -53,16 +56,17 @@ pub fn files(data_dir: &Path) -> Vec<(PathBuf, Option<SystemTime>)> {
     files
 }
 
-/// The first module in the data folder; `None` when there is none.
+/// The first module in the data folder that can be read, else the bundled one.
 pub fn load(data_dir: &Path) -> Option<Result<Similar>> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir(data_dir))
-        .ok()?
+        .into_iter()
+        .flatten()
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.to_string_lossy().ends_with(".similar.zst"))
         .collect();
     files.sort();
-    let bytes = std::fs::read(files.first()?).ok()?;
-    Some(Similar::decode(&bytes))
+    let own = files.iter().find_map(|p| Similar::decode(&std::fs::read(p).ok()?).ok());
+    Some(own.map_or_else(|| Similar::decode(crate::packs::SIMILAR), Ok))
 }
 
 /// The footnote under the list: "Similar: <model> on <translation>".
@@ -85,11 +89,11 @@ pub fn print_similar(
     };
     let s = s.context("reading the similar verses")?;
     let list = s.related(t, v, shown);
-    println!("\n{} similar to {v} ({}) · {}", list.len(), t.meta.abbrev, attribution(&s));
+    let at = ref_label(&t.meta, v);
+    println!("\n{} similar to {at} ({}) · {}", list.len(), t.meta.abbrev, attribution(&s));
     for sv in list.iter().take(limit) {
         let Some(view) = t.verse_view(sv.verse) else { continue };
-        let at =
-            format!("{} {}:{}", t.meta.ref_name(view.chapter.book()), view.chapter.chapter(), view.number);
+        let at = ref_label(&t.meta, view.reference());
         println!("{at:<22} {:>5.2}  {}", sv.pair.score, text(&[sv.verse]));
     }
     Ok(())
