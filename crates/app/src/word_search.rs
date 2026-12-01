@@ -1,6 +1,7 @@
 //! Word-form search from the command line: `bible-rs index <id>` builds a translation's search
 //! module with the Voikko helper ([`crate::lang_voikko`]) and `bible-rs search` uses it when it
-//! matches the translation's text (`--exact` skips it). See [`bible_core::lemma`].
+//! matches the translation's text (`--exact` skips it). KR38 has a bundled module
+//! ([`crate::packs`]). See [`bible_core::lemma`].
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -27,13 +28,15 @@ pub enum Module {
     Ready(Box<LemmaModule>),
 }
 
+/// The data folder's module if it matches `t`'s text, else for KR38 the bundled one if that does.
 pub fn load(data_dir: &Path, t: &Translation) -> Module {
-    let Some(bytes) = module_path(data_dir, &t.meta.id).ok().and_then(|p| std::fs::read(p).ok()) else {
-        return Module::None;
-    };
-    match LemmaModule::decode(&bytes) {
-        Ok(m) if m.is_current(t) => Module::Ready(Box::new(m)),
-        _ => Module::Stale,
+    let current = |bytes: &[u8]| LemmaModule::decode(bytes).ok().filter(|m| m.is_current(t));
+    let own = module_path(data_dir, &t.meta.id).ok().and_then(|p| std::fs::read(p).ok());
+    let bundled = || (t.meta.id == "kr38").then(|| current(crate::packs::KR38_WORDS)).flatten();
+    match own.as_deref().and_then(current).or_else(bundled) {
+        Some(m) => Module::Ready(Box::new(m)),
+        None if own.is_some() => Module::Stale,
+        None => Module::None,
     }
 }
 
