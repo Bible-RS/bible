@@ -30,6 +30,7 @@ pub mod note_popover;
 pub mod objects;
 pub mod offline;
 pub mod onboarding;
+pub mod packs;
 pub mod pages;
 pub mod palette;
 pub mod panel;

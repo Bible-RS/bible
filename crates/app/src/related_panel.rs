@@ -259,6 +259,32 @@ mod tests {
     use bible_core::model::{TranslationBuilder, TranslationMeta};
 
     #[test]
+    fn opening_again_reads_cross_references_imported_since() {
+        let dir = std::env::temp_dir().join(format!("bible-rs-related-again-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let verse = VerseRef::new(BookId::PSALMS, 23, 2);
+        let mut panel = RelatedPanel::default();
+        let count = |panel: &RelatedPanel| match &panel.data {
+            Some(Some(Ok(x))) => x.len(),
+            _ => 0,
+        };
+        panel.open(verse);
+        panel.read_xrefs(&dir);
+        assert!(count(&panel) > 1, "the bundled cross-references");
+
+        let own = Xrefs::parse("John.3.16\tGen.1.1\t1\n");
+        let path = xrefs_cli::path(&dir);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, own.encode().unwrap()).unwrap();
+        panel.read_xrefs(&dir);
+        assert!(count(&panel) > 1, "read again only when the panel opens");
+        panel.open(verse);
+        panel.read_xrefs(&dir);
+        assert_eq!(count(&panel), 1, "the imported cross-references");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn title_click_jumps_back_to_the_panels_verse_after_a_row_click() {
         let mut b = TranslationBuilder::new(TranslationMeta { id: "kjv".into(), ..Default::default() });
         b.begin_book(BookId::PSALMS);

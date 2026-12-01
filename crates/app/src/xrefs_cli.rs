@@ -1,6 +1,7 @@
-//! Cross-references from OpenBible.info ([`bible_core::xrefs`]): `bible-rs xrefs import <zip>`
-//! stores them in the data folder, `bible-rs related "<reference>"` lists a verse's related verses,
-//! and the reader's "Related verses" panel ([`crate::related_panel`]) reads the same file.
+//! Cross-references from OpenBible.info ([`bible_core::xrefs`]): bundled with the app
+//! ([`crate::packs`]) and updated by `bible-rs xrefs import <zip>`, which stores them in the data
+//! folder. `bible-rs related "<reference>"` lists a verse's related verses, and the reader's
+//! "Related verses" panel ([`crate::related_panel`]) reads the same data.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -10,7 +11,7 @@ use bible_core::TranslationMeta;
 use bible_core::xrefs::{Xref, Xrefs};
 
 /// Shown with every list of related verses.
-pub const ATTRIBUTION: &str = "Cross-references: OpenBible.info, CC BY";
+pub const ATTRIBUTION: &str = "Cross-references: OpenBible.info, CC BY 4.0";
 /// Where the data comes from, for the reader who has not imported it.
 pub const HOW_TO_IMPORT: &str = "No cross-references yet. Download https://a.openbible.info/data/cross-references.zip \
      and run: bible-rs xrefs import <zip>";
@@ -20,10 +21,9 @@ pub fn path(data_dir: &Path) -> PathBuf {
     data_dir.join("xrefs").join("openbible.xrefs.zst")
 }
 
-/// The imported cross-references; `None` when there are none.
+/// The imported cross-references, else the bundled ones.
 pub fn load(data_dir: &Path) -> Option<Result<Xrefs>> {
-    let bytes = std::fs::read(path(data_dir)).ok()?;
-    Some(Xrefs::decode(&bytes))
+    Some(crate::packs::load(&path(data_dir), crate::packs::XREFS, Xrefs::decode))
 }
 
 /// When the file at `path` was last changed, `None` when there is none: an import replaces the
@@ -92,7 +92,7 @@ pub fn related(rest: &[String], data_dir: &Path) -> Result<()> {
         None => 20,
     };
     let Some(x) = load(data_dir) else { bail!(HOW_TO_IMPORT) };
-    let x = x.context("reading the imported cross-references")?;
+    let x = x.context("reading the cross-references")?;
     let t = lib.load(&id)?;
     let list = x.related(&t, r.verse_ref());
     println!("{} related to {} ({}) · {ATTRIBUTION}", list.len(), r.verse_ref(), t.meta.abbrev);

@@ -3,7 +3,10 @@
 //! Downloads the public-domain USFM sources pinned below from eBible.org (into `.sources/`),
 //! verifies their SHA-256, converts them with the same USFM importer users get, and writes
 //! `data/translations/<id>.bbl`. Set `XTASK_ACCEPT_UPDATED_SOURCES=1` to accept a newer upstream
-//! file (its new hash is printed so the pin can be updated).
+//! file (its new hash is printed so the pin can be updated). The sources of the data pack in
+//! `packs.rs` (id `xrefs`, written to `data/packs/`) are pinned the same way.
+
+mod packs;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -212,10 +215,16 @@ fn main() -> Result<()> {
             for s in selected(&args[1..]) {
                 fetch(&root, s)?;
             }
+            for p in packs::selected(&args[1..]) {
+                packs::fetch(&root, p)?;
+            }
             Ok(())
         }
         _ => {
-            eprintln!("usage: cargo run -p xtask -- build-data [ids…] | fetch [ids…]");
+            eprintln!(
+                "usage: cargo run -p xtask -- build-data [ids…] | fetch [ids…]\n\
+                 ids: translations (kjv web bsb asv ylt dby wbs), data packs (xrefs)"
+            );
             std::process::exit(2)
         }
     }
@@ -305,6 +314,9 @@ fn build_data(root: &Path, ids: &[String]) -> Result<()> {
         for w in warnings.iter().take(5) {
             println!("      {w}");
         }
+    }
+    for p in packs::selected(ids) {
+        packs::build(root, p)?;
     }
     Ok(())
 }

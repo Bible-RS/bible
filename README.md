@@ -163,6 +163,20 @@ What is stored locally follows each API's terms:
 Full-text search covers local translations (bundled and imported). Online translations are read
 chapter by chapter, and appear in parallel and compare views as their chapters load.
 
+## Data packs
+
+The desktop app also carries the data behind **Related Verses** (in a verse's right-click menu), so
+it works with nothing to import:
+
+| Built-in pack | Used for | Source and licence | Replaced by |
+|---|---|---|---|
+| Cross-references | Related verses; `bible-rs related` | [OpenBible.info](https://www.openbible.info/labs/cross-references/), CC BY 4.0 | `bible-rs xrefs import <zip>` |
+
+A module in your data folder takes the built-in pack's place: cross-references whenever the file
+can be read. Versions, checksums and credits are in
+[`LICENSES/`](LICENSES/README.md#data-packs-desktop-app). The web reader and the iPhone app have no
+packs.
+
 ## Keyboard shortcuts
 
 | | |
@@ -349,7 +363,7 @@ Other tasks:
 | | |
 |---|---|
 | `cargo test --workspace` | core (model, format, importers, search, references, study, online with a mock server), typesetting and FFI tests |
-| `cargo run -p xtask -- build-data` | re-download the pinned public-domain sources and regenerate `data/translations/*.bbl` |
+| `cargo run -p xtask -- build-data` | download the pinned sources and regenerate `data/translations/*.bbl` and the cross-reference pack in `data/packs/` |
 | `scripts/screenshots.sh` | regenerate `docs/screenshots/` under Xvfb |
 | `BIBLE_RS_HOME=/some/dir bible-rs` | use another data folder |
 
@@ -360,6 +374,7 @@ bible-rs read "jn 3:16-18" --translation web
 bible-rs search '"in the beginning"' --scope nt
 bible-rs list
 bible-rs import path/to/module.zip [--abbrev X --name "…" --key UNLOCK]
+bible-rs related "jn 3:16"
 bible-rs export --markdown -o notes.md
 bible-rs import-notes notes.json
 bible-rs open bible://jhn.3.16-18
@@ -434,8 +449,8 @@ crates/ffi    bible-ffi: the core for mobile apps through UniFFI — chapters as
 crates/web    bible-web: the core for the browser through wasm-bindgen (built into site/)
 apps/ios      the iPhone app: SwiftUI, with a UIKit/TextKit reader; XcodeGen project.yml
 site          the website (SvelteKit): the landing page and the web reader at /read
-xtask         reproducible bundled-data build from pinned public-domain sources
-data          generated .bbl files (public domain only)
+xtask         reproducible bundled-data build from pinned sources
+data          generated .bbl files (public domain only) and the data packs
 ```
 
 See [DECISIONS.md](DECISIONS.md) for why egui, how typesetting and continuous scrolling work, the
@@ -443,7 +458,8 @@ data format, search, and the licensing approach.
 
 ## License
 
-Code: MIT ([LICENSE](LICENSE)). Bundled translations: public domain ([LICENSES/](LICENSES/README.md)).
+Code: MIT ([LICENSE](LICENSE)). Bundled translations: public domain. The cross-reference data
+pack: CC BY 4.0. Details: [LICENSES/](LICENSES/README.md).
 Fonts: Literata and Inter, SIL Open Font License 1.1. The object specs in `objects/` and the images
 rendered from their 3D models are CC BY 4.0 ([objects/LICENSE](objects/LICENSE)). Credit them as:
 

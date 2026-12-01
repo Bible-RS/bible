@@ -1,7 +1,8 @@
 //! Cross-references from OpenBible.info (`cross_references.txt`, CC BY): which verses relate to a
 //! verse, by votes. Every reference is in KJV numbering, like the canonical grid; a translation's
 //! verses are found by the verse that covers the number (merged verses), and those it lacks are
-//! skipped. The data is the reader's own download, kept in the data folder, never bundled.
+//! skipped. The desktop app bundles the data and prefers the reader's own import in the data
+//! folder.
 
 use anyhow::{Context, Result, ensure};
 

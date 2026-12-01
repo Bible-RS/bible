@@ -2013,7 +2013,7 @@ fn icon_segmented(
     out
 }
 
-/// About (frame 28): the app, its version, the translations' and fonts' licences.
+/// About (frame 28): the app, its version, the translations', data's and fonts' licences.
 fn about(ui: &mut Ui, p: &Palette) {
     let width = ui.available_width();
     let (r, _) = ui.allocate_exact_size(vec2(width, 240.0), Sense::hover());
@@ -2094,6 +2094,15 @@ fn about(ui: &mut Ui, p: &Palette) {
     );
     ui.add_space(8.0);
     footnote(ui, p, "Source texts: eBible.org USFM editions, pinned by SHA-256.");
+    ui.add_space(24.0);
+    group_title(ui, p, "Data");
+    licences(ui, &[("Cross-references", "OpenBible.info · CC BY 4.0 · re-encoded")]);
+    ui.add_space(8.0);
+    footnote(
+        ui,
+        p,
+        "CC BY 4.0: https://creativecommons.org/licenses/by/4.0/. Sources, versions and changes are listed in LICENSES/README.md at https://github.com/michaelshimeles/bible.",
+    );
     ui.add_space(24.0);
     group_title(ui, p, "Fonts");
     licences(ui, &[("Literata", "SIL Open Font License 1.1"), ("Inter", "SIL Open Font License 1.1")]);

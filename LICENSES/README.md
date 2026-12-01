@@ -57,6 +57,32 @@ notice is [`objects/LICENSE`](../objects/LICENSE) and the legal code is
 
 > Ark of the Covenant specs and 3D models © 2026 Micky (github.com/michaelshimeles) / bible-rs contributors, licensed CC BY 4.0, https://github.com/michaelshimeles/bible
 
+## Data packs (desktop app)
+
+The desktop app carries one data file in `data/packs/`. A module of the same kind in the user's
+data folder (made by `bible-rs xrefs import`) takes the bundled one's place. The iOS and web builds
+don't carry it.
+
+| File | Contents | Licence | Pinned version |
+|---|---|---|---|
+| `openbible.xrefs.zst` | Cross-references | CC BY 4.0 | SHA-256 of the downloaded zip |
+
+It is rebuilt by `cargo run -p xtask -- build-data` from the source pinned in
+[`xtask/src/packs.rs`](../xtask/src/packs.rs).
+
+### Cross-references (OpenBible.info): CC BY 4.0
+
+* Source: <https://a.openbible.info/data/cross-references.zip> (about:
+  <https://www.openbible.info/labs/cross-references/>), SHA-256
+  `bae14b4b409c00551173115e44c0376611739849a74f3837517a7792ec7141d9`. OpenBible.info regenerates
+  the file as votes come in, so a newer download has another hash.
+* Changes: the references and vote counts are re-encoded in bible-rs's binary format.
+* Credit, shown with every list of related verses:
+
+> Cross-references: OpenBible.info, CC BY 4.0
+
+Licensed CC BY 4.0 ([`CC-BY-4.0.txt`](CC-BY-4.0.txt)).
+
 ## Test fixtures
 
 Every importer and online-provider test uses public-domain wording (mostly KJV) in the *format*
