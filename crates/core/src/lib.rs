@@ -1,6 +1,7 @@
 //! Core of bible-rs: the verse-indexed translation model, the `.bbl` binary format, importers,
 //! full-text search, reference parsing and local study storage. No GUI code lives here.
 
+pub mod book_names_fi;
 pub mod books;
 pub mod bundled;
 pub mod content;

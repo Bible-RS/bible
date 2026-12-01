@@ -72,9 +72,24 @@ pub struct TranslationMeta {
 impl TranslationMeta {
     pub fn book_short(&self, book: BookId) -> &str {
         match self.books.get(book.index()) {
-            Some(t) if !t.short.is_empty() => &t.short,
+            Some(t) if !t.short.is_empty() && !(self.is_finnish() && t.short == book.name()) => &t.short,
+            _ if self.is_finnish() => crate::book_names_fi::short(book),
             _ => book.name(),
         }
+    }
+
+    /// Full book title; empty when there is none (Finnish translations get the standard name).
+    pub fn book_long(&self, book: BookId) -> &str {
+        match self.books.get(book.index()) {
+            Some(t) if !t.long.is_empty() => &t.long,
+            _ if self.is_finnish() => crate::book_names_fi::long(book),
+            _ => "",
+        }
+    }
+
+    /// Finnish by language tag; the SWORD imports of KR38/KR92 were tagged "en", so their ids count.
+    fn is_finnish(&self) -> bool {
+        crate::book_names_fi::is_finnish_tag(&self.language) || matches!(self.id.as_str(), "kr38" | "kr92")
     }
 
     /// Book name for a chapter or verse reference ("Psalm 23", not "Psalms 23").
@@ -767,6 +782,31 @@ mod tests {
 
     fn meta() -> TranslationMeta {
         TranslationMeta { id: "t".into(), abbrev: "T".into(), name: "Test".into(), ..Default::default() }
+    }
+
+    #[test]
+    fn finnish_meta_without_titles_gets_finnish_book_names() {
+        // kr38-like: tagged Finnish, titles are the English defaults the builder fills in.
+        let fi = TranslationMeta { language: "fi".into(), ..meta() };
+        let t = TranslationBuilder::new(fi).finish();
+        assert_eq!(t.meta.book_short(BookId::PSALMS), "Ps.");
+        assert_eq!(t.meta.ref_name(BookId::PSALMS), "Ps.");
+        assert_eq!(t.meta.book_short(BookId(0)), "1. Moos.");
+        assert_eq!(t.meta.book_long(BookId(0)), "1. Mooseksen kirja");
+        assert_eq!(t.meta.book_short(BookId(65)), "Ilm.");
+        // A real title still wins.
+        let mut own = t.meta.clone();
+        own.books[0] = BookTitle { short: "Genesis-fi".into(), long: String::new() };
+        assert_eq!(own.book_short(BookId(0)), "Genesis-fi");
+    }
+
+    #[test]
+    fn english_meta_keeps_english_book_names() {
+        let en = TranslationMeta { language: "en".into(), ..meta() };
+        let t = TranslationBuilder::new(en).finish();
+        assert_eq!(t.meta.book_short(BookId(0)), "Genesis");
+        assert_eq!(t.meta.ref_name(BookId::PSALMS), "Psalm");
+        assert_eq!(t.meta.book_long(BookId(0)), "");
     }
 
     #[test]
