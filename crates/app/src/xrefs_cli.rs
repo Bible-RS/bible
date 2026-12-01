@@ -81,7 +81,6 @@ pub fn related(rest: &[String], data_dir: &Path) -> Result<()> {
         }
     }
     let input = words.join(" ");
-    let r = bible_core::reference::parse(&input).with_context(|| format!("not a reference: {input:?}"))?;
     let lib = bible_core::library::Library::open(data_dir, std::sync::Arc::new(|| {}));
     let id = flag("--translation").or_else(|| flag("-t")).unwrap_or_else(|| "kjv".into());
     if !lib.contains(&id) {
@@ -94,8 +93,11 @@ pub fn related(rest: &[String], data_dir: &Path) -> Result<()> {
     let Some(x) = load(data_dir) else { bail!(HOW_TO_IMPORT) };
     let x = x.context("reading the cross-references")?;
     let t = lib.load(&id)?;
+    let r = bible_core::reference::parse_named(&input, |b| t.meta.ref_name(b))
+        .with_context(|| format!("not a reference: {input:?}"))?;
     let list = x.related(&t, r.verse_ref());
-    println!("{} related to {} ({}) · {ATTRIBUTION}", list.len(), r.verse_ref(), t.meta.abbrev);
+    let at = crate::ref_label::ref_label(&t.meta, r.verse_ref());
+    println!("{} related to {at} ({}) · {ATTRIBUTION}", list.len(), t.meta.abbrev);
     for rel in list.iter().take(limit) {
         let text: Vec<String> =
             rel.verses.iter().filter_map(|&i| t.verse_view(i)).map(|v| v.plain_text()).collect();
