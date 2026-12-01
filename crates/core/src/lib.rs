@@ -11,6 +11,7 @@ pub mod format;
 pub mod highlight;
 #[cfg(feature = "import")]
 pub mod import;
+pub mod lemma;
 #[cfg(feature = "native")]
 pub mod library;
 pub mod link;
