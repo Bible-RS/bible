@@ -342,6 +342,7 @@ fn import_source(src: Source, opts: &ImportOptions, progress: &Arc<Progress>) ->
     let mut detected_name = String::new();
     let mut detected_abbrev = String::new();
     let mut rights = String::new();
+    let mut detected_language = String::new();
     match format {
         Format::Usfm => {
             let mut names: Vec<&String> = src
@@ -390,6 +391,7 @@ fn import_source(src: Source, opts: &ImportOptions, progress: &Arc<Progress>) ->
             detected_name = conf.description();
             detected_abbrev = conf.get("Abbreviation").unwrap_or(&conf.module).to_string();
             rights = conf.copyright();
+            detected_language = conf.get("Lang").unwrap_or_default().to_ascii_lowercase();
             let files = sword::MemFiles(src.files.clone());
             sword::read_module(&mut b, &conf, &files, opts.unlock_key.as_deref())?;
         }
@@ -418,6 +420,7 @@ fn import_source(src: Source, opts: &ImportOptions, progress: &Arc<Progress>) ->
         id: opts.id.clone().unwrap_or_else(|| slug(&abbrev)),
         abbrev,
         name,
+        language: if detected_language.is_empty() { t.meta.language.clone() } else { detected_language },
         license: "Imported by you for personal use; not distributed with bible-rs".into(),
         copyright: rights,
         source: format!("{} ({})", src.label, format.name()),
@@ -542,6 +545,16 @@ mod tests {
         std::fs::write(&bad, "hello").unwrap();
         assert!(import_path(&bad, &ImportOptions::default()).is_err());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn sword_import_takes_the_module_language() {
+        for (conf, language) in [("Lang=fi\n", "fi"), ("", "en"), ("Lang=\n", "en")] {
+            let verse = (VerseRef::new(BookId(42), 3, 16), "For God so loved the world.");
+            let files = sword::tests::build_module(&[verse], false, None, conf);
+            let imp = import_files(files.0, "test", &ImportOptions::default(), &Arc::default()).unwrap();
+            assert_eq!(imp.translation.meta.language, language, "conf {conf:?}");
+        }
     }
 
     #[test]
