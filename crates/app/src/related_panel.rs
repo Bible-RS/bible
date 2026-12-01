@@ -1,6 +1,7 @@
 //! The "Related verses" inspector: a verse's cross-references from OpenBible.info
 //! ([`crate::xrefs_cli`]), with their text in the reading translation, most votes first. A click
-//! goes to the verse (a range's first verse the translation has).
+//! goes to the verse (a range's first verse the translation has). A click on the panel's title
+//! goes back to the verse it was opened for.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -60,6 +61,12 @@ impl RelatedPanel {
         self.verse.is_some()
     }
 
+    /// A click on the title: back to the verse the panel was opened for.
+    fn back(&self, t: &Translation, actions: &mut Vec<Action>) {
+        let own = self.verse.and_then(|v| t.find(v)).map(|v| v.index);
+        jump(t, own.as_ref(), actions);
+    }
+
     /// Draws the panel in `ui` (its background already painted).
     pub fn show(
         &mut self,
@@ -92,21 +99,26 @@ impl RelatedPanel {
         // Header: title, the verse and count, close.
         let header = Rect::from_min_size(rect.min, vec2(rect.width(), 66.0));
         let name = t.as_ref().map_or(verse.book.ref_name(), |t| t.meta.ref_name(verse.book)).to_string();
+        let reference = format!("{name} {}:{}", verse.chapter, verse.verse);
         let count = match (&message, &self.list) {
             (None, Some((_, _, l))) => format!(" · {} verses", l.len()),
             _ => String::new(),
         };
-        ui.painter().text(
-            pos2(header.left() + 16.0, header.top() + 26.0),
-            Align2::LEFT_CENTER,
-            "Related verses",
-            text::UI_TITLE.font(),
-            p.ink,
-        );
+        let title = ui.painter().layout_no_wrap("Related verses".to_string(), text::UI_TITLE.font(), p.ink);
+        let title_rect =
+            Align2::LEFT_CENTER.anchor_size(pos2(header.left() + 16.0, header.top() + 26.0), title.size());
+        let hit = title_rect.expand2(vec2(6.0, 2.0));
+        let resp = ui.interact(hit, ui.scope_id().with("related-back"), Sense::click());
+        if let Some(fill) = widgets::hover_fill(ui, &resp, p, false) {
+            ui.painter().rect_filled(hit, 6.0, fill);
+        }
+        widgets::pointer_on_hover(ui, &resp);
+        ui.painter().galley(title_rect.min, title, p.ink);
+        let back = resp.on_hover_text(format!("Back to {reference}")).clicked();
         ui.painter().text(
             pos2(header.left() + 16.0, header.top() + 46.0),
             Align2::LEFT_CENTER,
-            format!("{name} {}:{}{count}", verse.chapter, verse.verse),
+            format!("{reference}{count}"),
             text::SMALL.font(),
             p.ink_2,
         );
@@ -130,89 +142,145 @@ impl RelatedPanel {
             egui::UiBuilder::new().max_rect(body).layout(egui::Layout::top_down(egui::Align::Min)),
         );
         child.set_clip_rect(body.intersect(ui.clip_rect()));
-        if let Some(m) = message {
-            egui::Frame::NONE.inner_margin(egui::Margin::same(16)).show(&mut child, |ui| {
-                ui.label(egui::RichText::new(m).color(p.ink_2).font(text::SMALL.font()));
-            });
-        } else if let (Some((_, _, list)), Some(t)) = (&self.list, &t) {
-            if list.is_empty() {
-                egui::Frame::NONE.inner_margin(egui::Margin::same(16)).show(&mut child, |ui| {
-                    ui.label(
-                        egui::RichText::new("No related verses.").color(p.ink_2).font(text::SMALL.font()),
-                    );
-                });
-            }
+        if let Some(t) = &t {
             ScrollArea::vertical().auto_shrink(false).show(&mut child, |ui| {
                 egui::Frame::NONE.inner_margin(egui::Margin::same(8)).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     let width = ui.available_width();
-                    for rel in list {
-                        let body: Vec<String> = rel
-                            .verses
-                            .iter()
-                            .filter_map(|&i| t.verse_view(i))
-                            .map(|v| v.plain_text())
-                            .collect();
-                        let mut job = LayoutJob::single_section(
-                            body.join(" "),
-                            TextFormat {
-                                font_id: FontId::new(text::SNIPPET_SM.size, theme::family(theme::SERIF)),
-                                color: p.ink,
-                                line_height: Some(20.0),
-                                ..Default::default()
-                            },
-                        );
-                        job.wrap = TextWrapping {
-                            max_width: width - 16.0,
-                            max_rows: 4,
-                            break_anywhere: false,
-                            overflow_character: Some('…'),
-                        };
-                        let galley = ui.painter().layout_job(job);
-                        let h = 10.0 + 16.0 + 4.0 + galley.size().y + 10.0;
-                        let (r, resp) = ui.allocate_exact_size(vec2(width, h), Sense::click());
-                        if let Some(fill) = widgets::hover_fill(ui, &resp, p, false) {
-                            ui.painter().rect_filled(r, 10.0, fill);
+                    let note = |ui: &mut Ui, m: &str| {
+                        ui.label(egui::RichText::new(m).color(p.ink_2).font(text::SMALL.font()));
+                    };
+                    heading(ui, p, "Cross-references");
+                    match (&message, &self.list) {
+                        (Some(m), _) => note(ui, m),
+                        (None, Some((_, _, list))) if list.is_empty() => note(ui, "No related verses."),
+                        (None, Some((_, _, list))) => {
+                            for rel in list {
+                                let right = format!("{} votes", rel.xref.votes);
+                                let label = xrefs_cli::label(&t.meta, &rel.xref);
+                                if row(ui, t, p, width, label, right, &rel.verses) {
+                                    jump(t, rel.verses.first(), actions);
+                                }
+                            }
                         }
-                        let cy = r.top() + 18.0;
-                        ui.painter().text(
-                            pos2(r.left() + 8.0, cy),
-                            Align2::LEFT_CENTER,
-                            xrefs_cli::label(&t.meta, &rel.xref),
-                            theme::ui_semibold(text::SMALL.size),
-                            p.ink,
-                        );
-                        ui.painter().text(
-                            pos2(r.right() - 8.0, cy),
-                            Align2::RIGHT_CENTER,
-                            format!("{} votes", rel.xref.votes),
-                            theme::ui_font(11.0),
-                            p.ink_3,
-                        );
-                        ui.painter().galley(pos2(r.left() + 8.0, r.top() + 30.0), galley, p.ink);
-                        if resp.clicked()
-                            && let Some(v) = rel.verses.first().and_then(|&i| t.verse_view(i))
-                        {
-                            actions.push(Action::Jump {
-                                chapter: v.chapter,
-                                verse: Some(v.number),
-                                flash: true,
-                            });
-                        }
+                        (None, None) => {}
+                    }
+                    if message.is_none() {
+                        ui.add_space(4.0);
+                        ui.label(egui::RichText::new(ATTRIBUTION).color(p.ink_3).font(theme::ui_font(11.0)));
                     }
                 });
             });
+        } else if let Some(m) = message {
+            egui::Frame::NONE.inner_margin(egui::Margin::same(16)).show(&mut child, |ui| {
+                ui.label(egui::RichText::new(m).color(p.ink_2).font(text::SMALL.font()));
+            });
         }
 
-        // Footer: the attribution CC BY asks for.
+        if back && let Some(t) = &t {
+            self.back(t, actions);
+        }
+
+        // Footer: how to use the panel.
         let footer = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 40.0), rect.max);
         ui.painter().hline(footer.x_range(), footer.top() + 0.5, Stroke::new(1.0, p.separator));
         ui.painter().text(
             pos2(footer.left() + 16.0, footer.center().y),
             Align2::LEFT_CENTER,
-            ATTRIBUTION,
+            format!("Click a verse to open it · title returns to {reference}"),
             theme::ui_font(11.0),
             p.ink_3,
+        );
+    }
+}
+
+/// A section heading over one of the lists.
+fn heading(ui: &mut Ui, p: &theme::Palette, title: &str) {
+    ui.label(egui::RichText::new(title).color(p.ink).font(theme::ui_semibold(text::SMALL.size)));
+}
+
+/// One clickable verse row: the reference, `right` in the corner, the text below; true on a click.
+fn row(
+    ui: &mut Ui,
+    t: &Translation,
+    p: &theme::Palette,
+    width: f32,
+    label: String,
+    right: String,
+    verses: &[u32],
+) -> bool {
+    let body: Vec<String> = verses.iter().filter_map(|&i| t.verse_view(i)).map(|v| v.plain_text()).collect();
+    let mut job = LayoutJob::single_section(
+        body.join(" "),
+        TextFormat {
+            font_id: FontId::new(text::SNIPPET_SM.size, theme::family(theme::SERIF)),
+            color: p.ink,
+            line_height: Some(20.0),
+            ..Default::default()
+        },
+    );
+    job.wrap = TextWrapping {
+        max_width: width - 16.0,
+        max_rows: 4,
+        break_anywhere: false,
+        overflow_character: Some('…'),
+    };
+    let galley = ui.painter().layout_job(job);
+    let h = 10.0 + 16.0 + 4.0 + galley.size().y + 10.0;
+    let (r, resp) = ui.allocate_exact_size(vec2(width, h), Sense::click());
+    if let Some(fill) = widgets::hover_fill(ui, &resp, p, false) {
+        ui.painter().rect_filled(r, 10.0, fill);
+    }
+    let cy = r.top() + 18.0;
+    ui.painter().text(
+        pos2(r.left() + 8.0, cy),
+        Align2::LEFT_CENTER,
+        label,
+        theme::ui_semibold(text::SMALL.size),
+        p.ink,
+    );
+    ui.painter().text(pos2(r.right() - 8.0, cy), Align2::RIGHT_CENTER, right, theme::ui_font(11.0), p.ink_3);
+    ui.painter().galley(pos2(r.left() + 8.0, r.top() + 30.0), galley, p.ink);
+    resp.clicked()
+}
+
+/// Goes to verse index `i` of `t`, flashing it.
+fn jump(t: &Translation, i: Option<&u32>, actions: &mut Vec<Action>) {
+    if let Some(v) = i.and_then(|&i| t.verse_view(i)) {
+        actions.push(Action::Jump { chapter: v.chapter, verse: Some(v.number), flash: true });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bible_core::ChapterIdx;
+    use bible_core::books::BookId;
+    use bible_core::model::{TranslationBuilder, TranslationMeta};
+
+    #[test]
+    fn title_click_jumps_back_to_the_panels_verse_after_a_row_click() {
+        let mut b = TranslationBuilder::new(TranslationMeta { id: "kjv".into(), ..Default::default() });
+        b.begin_book(BookId::PSALMS);
+        b.begin_chapter(23);
+        for n in 1..=3 {
+            b.begin_verse(n, n);
+            b.text("a");
+        }
+        let t = b.finish();
+        let mut panel = RelatedPanel::default();
+        panel.open(VerseRef::new(BookId::PSALMS, 23, 2));
+        let mut actions = Vec::new();
+
+        jump(&t, Some(&2), &mut actions); // a row: verse 3
+        actions.clear();
+        panel.back(&t, &mut actions);
+
+        let psalm = ChapterIdx::new(BookId::PSALMS, 23).unwrap();
+        assert!(
+            matches!(actions[..], [Action::Jump { chapter, verse: Some(2), flash: true }] if chapter == psalm),
+            "{} actions",
+            actions.len()
         );
     }
 }
