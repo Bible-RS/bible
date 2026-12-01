@@ -2063,8 +2063,15 @@ fn about(ui: &mut Ui, p: &Palette) {
     ui.add_space(24.0);
 
     let licences = |ui: &mut Ui, rows: &[(&str, &str)]| {
-        rows_card(ui, p, &vec![40.0; rows.len()], |ui, i, r| {
-            let (k, v) = rows[i];
+        // A long value wraps, and its row grows to hold it.
+        let width = ui.available_width() - 166.0 - 16.0;
+        let values: Vec<_> = rows
+            .iter()
+            .map(|(_, v)| ui.painter().layout(v.to_string(), text::SMALL.font(), p.ink_2, width))
+            .collect();
+        let heights: Vec<f32> = values.iter().map(|g| (g.size().y + 24.0).max(40.0)).collect();
+        rows_card(ui, p, &heights, |ui, i, r| {
+            let (k, _) = rows[i];
             let painter = ui.painter();
             painter.text(
                 pos2(r.left() + 16.0, r.center().y),
@@ -2073,13 +2080,8 @@ fn about(ui: &mut Ui, p: &Palette) {
                 theme::ui_bold(12.0),
                 p.ink,
             );
-            painter.text(
-                pos2(r.left() + 166.0, r.center().y),
-                Align2::LEFT_CENTER,
-                v,
-                text::SMALL.font(),
-                p.ink_2,
-            );
+            let top = r.center().y - values[i].size().y / 2.0;
+            painter.galley(pos2(r.left() + 166.0, top), values[i].clone(), p.ink_2);
         });
     };
     group_title(ui, p, "Translations");
@@ -2096,7 +2098,16 @@ fn about(ui: &mut Ui, p: &Palette) {
     footnote(ui, p, "Source texts: eBible.org USFM editions, pinned by SHA-256.");
     ui.add_space(24.0);
     group_title(ui, p, "Data");
-    licences(ui, &[("Cross-references", "OpenBible.info · CC BY 4.0 · re-encoded")]);
+    licences(
+        ui,
+        &[
+            ("Cross-references", "OpenBible.info · CC BY 4.0 · re-encoded"),
+            (
+                "Original words",
+                "STEPBible-Data © Tyndale House Cambridge / STEPBible.org · CC BY 4.0 · re-encoded",
+            ),
+        ],
+    );
     ui.add_space(8.0);
     footnote(
         ui,

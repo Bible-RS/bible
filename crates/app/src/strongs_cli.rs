@@ -1,6 +1,7 @@
-//! Strong's numbers from STEPBible-Data ([`bible_core::strongs`]): `bible-rs strong import <dir>`
-//! stores them in the data folder, `bible-rs strong "<reference>"` lists a verse's original words
-//! and `bible-rs strong <number>` shows a number's lexicon entries and its verses.
+//! Strong's numbers from STEPBible-Data ([`bible_core::strongs`]): bundled with the app
+//! ([`crate::packs`]) and updated by `bible-rs strong import <dir>`, which stores them in the data
+//! folder. `bible-rs strong "<reference>"` lists a verse's original words and
+//! `bible-rs strong <number>` shows a number's lexicon entries and its verses.
 
 use std::path::{Path, PathBuf};
 
@@ -28,10 +29,9 @@ pub fn path(data_dir: &Path) -> PathBuf {
     data_dir.join("strongs").join("stepbible.strongs.zst")
 }
 
-/// The imported words and lexicon; `None` when there are none.
+/// The imported words and lexicon, else the bundled ones.
 pub fn load(data_dir: &Path) -> Option<Result<Strongs>> {
-    let bytes = std::fs::read(path(data_dir)).ok()?;
-    Some(Strongs::decode(&bytes))
+    Some(crate::packs::load(&path(data_dir), crate::packs::STRONGS, Strongs::decode))
 }
 
 /// The text files in `dir` whose names start with `prefix`, by name.
@@ -210,7 +210,7 @@ pub fn strong(rest: &[String], data_dir: &Path) -> Result<()> {
         println!("{HOW_TO_IMPORT}");
         return Ok(());
     };
-    let s = s.context("reading the imported Strong's data")?;
+    let s = s.context("reading the Strong's data")?;
     if let Some(number) = number {
         print!("{}", number_listing(&s, &t, number, limit));
     } else if let Some(v) = verse {

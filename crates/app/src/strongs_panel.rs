@@ -1,5 +1,5 @@
-//! The "Original words" inspector: a verse's Hebrew and Greek words from the imported
-//! Strong's data ([`crate::strongs_cli`]). A click on a word shows its lexicon entry and the
+//! The "Original words" inspector: a verse's Hebrew and Greek words from the Strong's data
+//! ([`crate::strongs_cli`]). A click on a word shows its lexicon entry and the
 //! verses tagged with exactly its number; a click on one goes there, and a click on the panel's
 //! title goes back to the verse it was opened for. The app's fonts have no Hebrew and egui
 //! writes left to right only, so no Hebrew script is shown: a Hebrew word appears as its
@@ -395,6 +395,33 @@ mod tests {
     use super::*;
     use bible_core::books::BookId;
     use bible_core::strongs::Builder;
+
+    #[test]
+    fn opening_again_reads_strongs_data_imported_since() {
+        let dir = std::env::temp_dir().join(format!("bible-rs-strongs-again-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let verse = VerseRef::new(BookId(42), 3, 16);
+        let mut panel = StrongsPanel::default();
+        let count = |panel: &StrongsPanel| match &panel.data {
+            Some(Some(Ok(s))) => s.word_count(),
+            _ => 0,
+        };
+        panel.open(verse);
+        panel.read_strongs(&dir);
+        assert!(count(&panel) > 0, "the bundled Strong's data");
+
+        let mut builder = Builder::default();
+        builder.lexicon("G0025\tG0025 =\tG0025\tἀγαπάω\tagapaō\tG:V\tmy own gloss\tto love\n");
+        let path = strongs_cli::path(&dir);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, builder.finish().encode().unwrap()).unwrap();
+        panel.read_strongs(&dir);
+        assert!(count(&panel) > 0, "read again only when the panel opens");
+        panel.open(verse);
+        panel.read_strongs(&dir);
+        assert_eq!(count(&panel), 0, "the imported Strong's data");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     // A few rows of STEPBible-Data (TAHOT, TAGNT, TBESH and TBESG, cut down; some references and
     // numbers changed for the test), © Tyndale House Cambridge / STEPBible.org, CC BY 4.0.

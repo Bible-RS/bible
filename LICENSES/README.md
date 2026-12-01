@@ -75,15 +75,16 @@ notice is [`objects/LICENSE`](../objects/LICENSE) and the legal code is
 
 ## Data packs (desktop app)
 
-The desktop app carries one data file in `data/packs/`. A module of the same kind in the user's
-data folder (made by `bible-rs xrefs import`) takes the bundled one's place. The iOS and web builds
-don't carry it.
+The desktop app carries two data files in `data/packs/`. A module of the same kind in the user's
+data folder (made by `bible-rs … import`) takes the bundled one's place. The iOS and web builds
+carry none of them.
 
 | File | Contents | Licence | Pinned version |
 |---|---|---|---|
 | `openbible.xrefs.zst` | Cross-references | CC BY 4.0 | SHA-256 of the downloaded zip |
+| `stepbible.strongs.zst` | Original-language words and lexicon | CC BY 4.0 | STEPBible-Data commit `5de0a47f` |
 
-It is rebuilt by `cargo run -p xtask -- build-data` from the source pinned in
+Both are rebuilt by `cargo run -p xtask -- build-data` from sources pinned in
 [`xtask/src/packs.rs`](../xtask/src/packs.rs).
 
 ### Cross-references (OpenBible.info): CC BY 4.0
@@ -99,18 +100,22 @@ It is rebuilt by `cargo run -p xtask -- build-data` from the source pinned in
 
 Licensed CC BY 4.0 ([`CC-BY-4.0.txt`](CC-BY-4.0.txt)).
 
-## STEPBible-Data (original-language words and lexicon): CC BY 4.0
+### STEPBible-Data (original-language words and lexicon): CC BY 4.0
 
-`bible-rs strong` reads the reader's own download of
-[STEPBible-Data](https://github.com/STEPBible/STEPBible-Data) (TAHOT, TAGNT, TBESH and TBESG);
-the files and the module made from them are never bundled or committed. Every listing carries the
-credit:
+* Source: [STEPBible-Data](https://github.com/STEPBible/STEPBible-Data) at commit
+  `5de0a47f35f0fc13dfe1430d104e5db8a4285f9c`: the TAHOT (4 files), TAGNT (2 files), TBESH and TBESG
+  files, each pinned by SHA-256.
+* Changes: parsed and re-encoded in bible-rs's format, keeping what the app shows; textual variants
+  are left out and the HTML in lexicon definitions is reduced to plain text.
+* Credit, shown with every listing:
 
 > STEPBible-Data © Tyndale House Cambridge / STEPBible.org, CC BY 4.0
 
+Licensed CC BY 4.0 ([`CC-BY-4.0.txt`](CC-BY-4.0.txt)). `bible-rs strong import <dir>` replaces the
+bundled data with the user's own download.
+
 The tests of `crates/core/src/strongs.rs` and `crates/app/src/strongs_cli.rs` contain a few rows
-of that data, cut down and with shortened definitions, under the same licence
-([`CC-BY-4.0.txt`](CC-BY-4.0.txt)).
+of that data, cut down and with shortened definitions, under the same licence.
 
 ## Test fixtures
 

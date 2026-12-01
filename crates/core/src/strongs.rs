@@ -1,8 +1,8 @@
 //! The original Hebrew and Greek words of each verse, with Strong's numbers and a short lexicon,
 //! from STEPBible-Data (TAHOT, TAGNT, TBESH, TBESG; © Tyndale House Cambridge / STEPBible.org,
 //! CC BY 4.0). Verses are keyed in KJV numbering, like the canonical grid, so the words link to
-//! any translation by the verse reference. The data is the reader's own download, kept in the
-//! data folder, never bundled; file IO belongs to the caller.
+//! any translation by the verse reference. The desktop app bundles the data and prefers the
+//! reader's own import in the data folder; file IO belongs to the caller.
 
 use std::collections::{BTreeMap, BTreeSet};
 
