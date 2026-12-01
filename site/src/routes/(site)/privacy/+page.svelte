@@ -5,7 +5,7 @@
 
 	const title = `Privacy policy | ${SITE_NAME}`;
 	const description =
-		'The Bible app collects no data: no account, no analytics, no ads, no tracking. Your highlights, notes and bookmarks stay on your device.';
+		'The Bible app collects no data: no account, no analytics, no ads, no tracking. Your highlights, notes and bookmarks stay on your device unless you turn on sync.';
 	const url = `${SITE_URL}/privacy`;
 </script>
 
@@ -15,7 +15,7 @@
 	<link rel="canonical" href={url} />
 </svelte:head>
 
-<Doc heading="Privacy policy" meta="Updated 22 October 2026. Covers Bible for iPhone, iPad and Mac, and this website.">
+<Doc heading="Privacy policy" meta="Updated 1 December 2026. Covers Bible for iPhone, iPad and Mac, and this website.">
 	<p class="lede">
 		The Bible app collects no data. There's no account, no analytics, no ads and no tracking. Your
 		highlights, notes, bookmarks, searches and reading history are never sent to the developer.
@@ -24,15 +24,28 @@
 	<h2>What stays on your device</h2>
 	<p>
 		The app saves your highlights, notes, bookmarks, reading position, history and settings in a
-		file inside it on your iPhone, iPad or Mac. They leave it only when you export or share them.
-		On iPhone and iPad, your device's iCloud or computer backups include them, as they do for any
-		app. Translations you import on the Mac stay on your Mac.
+		file inside it on your iPhone, iPad or Mac. They leave it only when you export, share or sync
+		them. On iPhone and iPad, your device's iCloud or computer backups include them, as they do for
+		any app. Translations you import on the Mac stay on your Mac.
+	</p>
+
+	<h2>Study Library sync</h2>
+	<p>
+		The Study Library is off until you turn it on. On iPhone and iPad, <strong>Sync with
+		iCloud</strong> in the Text and theme settings keeps a copy of your notes, highlights, bookmarks
+		and reading plans in a Bible Study Library folder in your iCloud Drive. On the Mac,
+		<strong>Sync with a folder</strong> keeps the same copy in a folder you choose, such as one in
+		iCloud Drive or Dropbox. Each device that uses the folder picks up the others' changes. The
+		service that syncs the folder, such as Apple's iCloud Drive, moves the files between your
+		devices, and its own privacy policy covers them. None of it goes to the developer. Your reading
+		position, history and settings stay on each device.
 	</p>
 
 	<h2>When the app uses the internet</h2>
 	<p>
-		On iPhone and iPad, never. The seven translations are inside the app, and it makes no network
-		connections.
+		On iPhone and iPad, only through iCloud Drive, and only if you turn on Sync with iCloud. iCloud
+		Drive then uploads your study library and downloads changes from your other devices. The app
+		makes no network connections of its own, and the seven translations are inside it.
 	</p>
 	<p>The Mac app goes online for two things only:</p>
 	<ul>
