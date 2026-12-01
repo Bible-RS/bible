@@ -73,7 +73,7 @@
 		},
 		{
 			title: 'Translations side by side',
-			body: 'Seven public-domain translations are built in. Read them in parallel columns, or compare one verse across all of them. Add the NLT and NET free, the ESV with a free key, or import a file you own.',
+			body: 'Eight public-domain translations are built in, seven in English and one in Finnish. Read them in parallel columns, or compare one verse across all of them. Add the NLT and NET free, the ESV with a free key, or import a file you own.',
 			Visual: CompareCard
 		}
 	];

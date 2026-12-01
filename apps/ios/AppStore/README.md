@@ -62,9 +62,10 @@ The privacy policy is https://simplymybible.com/privacy and already describes th
   so App Store Connect doesn't ask on each upload. The app contains no encryption code.
 - **Age rating.** "None" or "No" to everything gives 4+. Nothing users write is shared, and the app
   has no web view, messaging, user-generated content feed or ads.
-- **Content rights.** Yes, it shows third-party content, and you have the rights: the seven
-  translations (KJV, WEB, BSB, ASV, YLT, Darby, Webster) are in the public domain. The KJV is
-  Crown copyright in the United Kingdom; the app is offered there anyway (see Decisions above).
+- **Content rights.** Yes, it shows third-party content, and you have the rights: the eight
+  translations (KJV, WEB, BSB, ASV, YLT, Darby, Webster and the Finnish KR38 of 1933/38) are in
+  the public domain. The KJV is Crown copyright in the United Kingdom; the app is offered there
+  anyway (see Decisions above).
 - **Sign-in for App Review.** Not needed.
 - **App Review contact.** Your name, phone number and email.
 

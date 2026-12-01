@@ -38,8 +38,9 @@
 
 	<h2>Translations</h2>
 	<p>
-		The KJV, WEB, BSB, ASV, YLT, Darby and Webster translations are built in and work offline. They
-		are all in the public domain.
+		The KJV, WEB, BSB, ASV, YLT, Darby and Webster translations are built in and work offline. The
+		Mac, iPhone and iPad apps also have the Finnish Bible of 1933/38 (KR38). All are in the public
+		domain.
 	</p>
 
 	<h2>Privacy</h2>

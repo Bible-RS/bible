@@ -46,7 +46,7 @@
 	<p>
 		On iPhone and iPad, only through iCloud Drive, and only if you turn on Sync with iCloud. iCloud
 		Drive then uploads your study library and downloads changes from your other devices. The app
-		makes no network connections of its own, and the seven translations are inside it.
+		makes no network connections of its own, and the eight translations are inside it.
 	</p>
 	<p>The Mac app goes online for two things only:</p>
 	<ul>
