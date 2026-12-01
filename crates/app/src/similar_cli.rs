@@ -8,18 +8,24 @@
 //! ```
 //!
 //! Only a public-domain text is exported: the module is derived from the text it was computed on.
+//! KR38's psalm titles are left out, or titles would come out as each other's nearest verses.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use anyhow::{Context, Result, bail};
+use bible_core::books::BookId;
 use bible_core::library::Library;
+use bible_core::model::{MarkKind, VerseView};
 use bible_core::similar::Similar;
 use bible_core::{Translation, VerseRef};
 
 /// Translations whose text must never go to the tool (personal-use only).
 const NOT_EXPORTED: &[&str] = &["kr92"];
+
+/// The translation that prints a psalm's title as the opening of verse 1, with no mark on it.
+const TITLE_IN_VERSE_1: &str = "kr38";
 
 /// For the reader who has no module yet.
 pub const HOW_TO_BUILD: &str = "No similar verses yet. Build them: bible-rs similar export -t kr38 > verses.jsonl; \
@@ -112,16 +118,49 @@ fn export(rest: &[String], data_dir: &Path, out: impl Write) -> Result<()> {
     }
     let lib = Library::open(data_dir, std::sync::Arc::new(|| {}));
     let t = lib.load(id)?;
+    let marked = lib.load("kjv")?;
     let mut out = std::io::BufWriter::new(out);
     for i in 0..t.verse_count() as u32 {
         let Some(v) = t.verse_view(i) else { continue };
         let r = v.reference();
-        let line = serde_json::json!({ "key": r.key(), "ref": r.to_string(), "text": v.plain_text() });
+        let text = embedded_text(&t, &v, &marked);
+        if text.is_empty() {
+            continue;
+        }
+        let line = serde_json::json!({ "key": r.key(), "ref": r.to_string(), "text": text });
         writeln!(out, "{line}")?;
     }
     // Dropping the buffer would lose a failure to write its last part.
     out.flush()?;
     Ok(())
+}
+
+/// The text of `v` to embed, empty when there is nothing but a title. A title kept as a mark is
+/// not part of the text. For KR38, `marked` (the KJV) says which psalms have a title, and the cut
+/// is by sentences, checked against that text alone.
+fn embedded_text(t: &Translation, v: &VerseView<'_>, marked: &Translation) -> String {
+    let text = v.plain_text();
+    let r = v.reference();
+    let has_title = |v: VerseView<'_>| v.marks.iter().any(|m| m.kind == MarkKind::PsalmTitle);
+    if t.id() != TITLE_IN_VERSE_1
+        || r.book != BookId::PSALMS
+        || r.verse != 1
+        || has_title(*v)
+        || !marked.find(r).is_some_and(has_title)
+    {
+        return text;
+    }
+    // The title is the first sentence, with two exceptions.
+    let (sentences, lead_in) = match r.chapter {
+        18 => (1, "Hän sanoi: "),
+        56 => (2, ""),
+        _ => (1, ""),
+    };
+    let mut rest = text.as_str();
+    for _ in 0..sentences {
+        rest = rest.split_once(". ").map_or("", |(_, after)| after);
+    }
+    rest.strip_prefix(lead_in).unwrap_or(rest).to_string()
 }
 
 fn import(file: &str, data_dir: &Path) -> Result<()> {
@@ -141,6 +180,7 @@ fn import(file: &str, data_dir: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bible_core::books::BookId;
 
     /// Takes `left` bytes, then fails, as a pipe whose reader has gone does.
     struct FailsAfter {
@@ -170,7 +210,68 @@ mod tests {
         assert!(export(&args, &dir, FailsAfter { left: all.len() - 1 }).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
+    use bible_core::model::{MarkKind, TranslationBuilder, TranslationMeta};
 
+    /// A translation of psalm openings: (psalm, title kept as a mark, text of verse 1).
+    fn psalms(id: &str, openings: &[(u32, Option<&str>, &str)]) -> Translation {
+        let mut b = TranslationBuilder::new(TranslationMeta { id: id.into(), ..Default::default() });
+        b.begin_book(BookId::PSALMS);
+        for &(psalm, title, text) in openings {
+            b.begin_chapter(psalm);
+            if let Some(title) = title {
+                b.heading(MarkKind::PsalmTitle, 0, title);
+            }
+            b.begin_verse(1, 1);
+            b.text(text);
+        }
+        b.finish()
+    }
+
+    fn embedded(t: &Translation, marked: &Translation) -> Vec<String> {
+        (0..t.verse_count() as u32).map(|i| embedded_text(t, &t.verse_view(i).unwrap(), marked)).collect()
+    }
+
+    #[test]
+    fn export_omits_the_psalm_title_kr38_prints_in_verse_1() {
+        let title = Some("A Psalm of David.");
+        let marked = psalms(
+            "kjv",
+            &[
+                (1, None, "a"),
+                (13, title, "b"),
+                (18, title, "c"),
+                (23, title, "d"),
+                (56, title, "e"),
+                (98, title, "f"),
+            ],
+        );
+        let openings = [
+            (1, None, "Autuas se mies. Hän on kuin puu."),
+            (13, Some("Daavidin virsi."), "Kuinka kauan, Herra. Kuinka kauan?"),
+            (18, None, "Daavidin virsi Saulin kädestä. Hän sanoi: Sydämestäni minä rakastan sinua."),
+            (23, None, "Daavidin virsi. Herra on minun paimeneni. Ei minulta mitään puutu."),
+            (
+                56,
+                None,
+                "Veisataan kuin: \"Mykkä kyyhkynen\". Daavidin laulu Gatissa. Jumala, ole armollinen.",
+            ),
+            (98, None, "Virsi."),
+        ];
+
+        assert_eq!(
+            embedded(&psalms("kr38", &openings), &marked),
+            [
+                "Autuas se mies. Hän on kuin puu.",
+                "Kuinka kauan, Herra. Kuinka kauan?",
+                "Sydämestäni minä rakastan sinua.",
+                "Herra on minun paimeneni. Ei minulta mitään puutu.",
+                "Jumala, ole armollinen.",
+                "",
+            ]
+        );
+        // The rule is verified for KR38 only: other texts go out as they are.
+        assert_eq!(embedded(&psalms("other", &openings), &marked), openings.map(|(_, _, text)| text));
+    }
     #[test]
     fn import_refuses_a_translation_id_that_is_not_a_plain_file_name() {
         let root = std::env::temp_dir().join(format!("bible-rs-similar-id-{}", std::process::id()));
