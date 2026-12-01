@@ -4,6 +4,8 @@
 pub mod book_names_fi;
 pub mod books;
 pub mod bundled;
+#[cfg(feature = "tls")]
+pub mod catalog;
 pub mod content;
 pub mod copy;
 #[cfg(feature = "native")]
