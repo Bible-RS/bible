@@ -11,6 +11,7 @@
 //! bible-rs open bible://jhn.3.16-18
 //! bible-rs xrefs import <cross-references.zip>   (OpenBible.info, CC BY)
 //! bible-rs related "jn 3:16" [-t kjv] [--limit 20]
+//! bible-rs strong "jn 3:16"|G25 [-t kjv] [--limit 50] | import <dir>   (STEPBible-Data, CC BY)
 //! ```
 
 use std::path::{Path, PathBuf};
@@ -58,6 +59,7 @@ pub fn run(args: &[String], data_dir: &Path) -> Option<Result<()>> {
         "import-notes" => import_notes(rest, data_dir),
         "xrefs" => crate::xrefs_cli::xrefs(rest, data_dir),
         "related" => crate::xrefs_cli::related(rest, data_dir),
+        "strong" => crate::strongs_cli::strong(rest, data_dir),
         "--version" | "-V" => {
             println!("bible-rs {}", env!("CARGO_PKG_VERSION"));
             Ok(())
@@ -68,7 +70,7 @@ pub fn run(args: &[String], data_dir: &Path) -> Option<Result<()>> {
                 include_str!("cli.rs")
                     .lines()
                     .skip(3)
-                    .take(10)
+                    .take(11)
                     .map(|l| l.trim_start_matches("//! "))
                     .collect::<Vec<_>>()
                     .join("\n")

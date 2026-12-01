@@ -99,6 +99,19 @@ It is rebuilt by `cargo run -p xtask -- build-data` from the source pinned in
 
 Licensed CC BY 4.0 ([`CC-BY-4.0.txt`](CC-BY-4.0.txt)).
 
+## STEPBible-Data (original-language words and lexicon): CC BY 4.0
+
+`bible-rs strong` reads the reader's own download of
+[STEPBible-Data](https://github.com/STEPBible/STEPBible-Data) (TAHOT, TAGNT, TBESH and TBESG);
+the files and the module made from them are never bundled or committed. Every listing carries the
+credit:
+
+> STEPBible-Data © Tyndale House Cambridge / STEPBible.org, CC BY 4.0
+
+The tests of `crates/core/src/strongs.rs` and `crates/app/src/strongs_cli.rs` contain a few rows
+of that data, cut down and with shortened definitions, under the same licence
+([`CC-BY-4.0.txt`](CC-BY-4.0.txt)).
+
 ## Test fixtures
 
 Every importer and online-provider test uses public-domain wording (mostly KJV) in the *format*
