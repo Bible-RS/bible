@@ -195,12 +195,12 @@ impl RelatedPanel {
 }
 
 /// A section heading over one of the lists.
-fn heading(ui: &mut Ui, p: &theme::Palette, title: &str) {
+pub(crate) fn heading(ui: &mut Ui, p: &theme::Palette, title: &str) {
     ui.label(egui::RichText::new(title).color(p.ink).font(theme::ui_semibold(text::SMALL.size)));
 }
 
 /// One clickable verse row: the reference, `right` in the corner, the text below; true on a click.
-fn row(
+pub(crate) fn row(
     ui: &mut Ui,
     t: &Translation,
     p: &theme::Palette,
@@ -245,7 +245,7 @@ fn row(
 }
 
 /// Goes to verse index `i` of `t`, flashing it.
-fn jump(t: &Translation, i: Option<&u32>, actions: &mut Vec<Action>) {
+pub(crate) fn jump(t: &Translation, i: Option<&u32>, actions: &mut Vec<Action>) {
     if let Some(v) = i.and_then(|&i| t.verse_view(i)) {
         actions.push(Action::Jump { chapter: v.chapter, verse: Some(v.number), flash: true });
     }

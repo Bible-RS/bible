@@ -93,6 +93,8 @@ pub enum Action {
     Compare,
     /// Show the selected verse's cross-references (OpenBible.info) in a side panel.
     RelatedVerses,
+    /// Show the selected verse's Hebrew and Greek words (STEPBible) in a side panel.
+    OriginalWords,
     ClearSelection,
     SelectNext,
     SelectPrev,

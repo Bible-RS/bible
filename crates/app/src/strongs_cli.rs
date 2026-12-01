@@ -12,7 +12,7 @@ use bible_core::strongs::{Builder, Number, Strongs, Word};
 use crate::ref_label::ref_label;
 
 /// How many of a number's verses are listed unless `--limit` says otherwise.
-const LIMIT: usize = 50;
+pub(crate) const LIMIT: usize = 50;
 /// Shown with every listing.
 pub const ATTRIBUTION: &str = "STEPBible-Data © Tyndale House Cambridge / STEPBible.org, CC BY 4.0";
 /// Where the data comes from, for the reader who has not imported it.
@@ -108,12 +108,17 @@ fn text_of(t: &Translation, v: VerseRef) -> String {
     t.find(v).map(|v| v.plain_text()).unwrap_or_default()
 }
 
+/// The original words of `v`, a reference in `t`: where the translation joins verses, the words
+/// of all of them go with its text.
+pub(crate) fn verse_words<'a>(s: &'a Strongs, t: &Translation, v: VerseRef) -> Vec<&'a Word> {
+    let numbers = t.find(v).map_or(v.verse..=v.verse, |view| view.number..=view.number_end);
+    numbers.flat_map(|n| s.words(VerseRef::new(v.book, v.chapter, n))).collect()
+}
+
 /// A verse's reference and text in `t`, then its original words in order.
 fn verse_listing(s: &Strongs, t: &Translation, v: VerseRef) -> String {
     let mut out = format!("{} ({})\n{}\n\n", ref_label(&t.meta, v), t.meta.abbrev, text_of(t, v));
-    // Where the translation joins verses, the words of all of them go with its text.
-    let numbers = t.find(v).map_or(v.verse..=v.verse, |view| view.number..=view.number_end);
-    let words: Vec<&Word> = numbers.flat_map(|n| s.words(VerseRef::new(v.book, v.chapter, n))).collect();
+    let words = verse_words(s, t, v);
     if words.is_empty() {
         out.push_str("No original words for this verse.\n");
     }
