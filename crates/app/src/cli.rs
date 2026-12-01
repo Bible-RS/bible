@@ -10,6 +10,7 @@
 //! bible-rs import-notes <export.json>
 //! bible-rs open bible://jhn.3.16-18
 //! bible-rs index <id>   (word-form search module; search --exact skips it)
+//! bible-rs install [kr92 [--accept-terms]]   (downloads from CrossWire and shows its terms; installs only with --accept-terms)
 //! ```
 
 use std::path::{Path, PathBuf};
@@ -56,6 +57,7 @@ pub fn run(args: &[String], data_dir: &Path) -> Option<Result<()>> {
         "export" => export(rest, data_dir),
         "import-notes" => import_notes(rest, data_dir),
         "index" => crate::word_search::index(rest, data_dir),
+        "install" => crate::install_cli::install(rest, data_dir),
         "--version" | "-V" => {
             println!("bible-rs {}", env!("CARGO_PKG_VERSION"));
             Ok(())
@@ -66,7 +68,7 @@ pub fn run(args: &[String], data_dir: &Path) -> Option<Result<()>> {
                 include_str!("cli.rs")
                     .lines()
                     .skip(3)
-                    .take(9)
+                    .take(10)
                     .map(|l| l.trim_start_matches("//! "))
                     .collect::<Vec<_>>()
                     .join("\n")
