@@ -1,0 +1,218 @@
+//! The "Related verses" inspector: a verse's cross-references from OpenBible.info
+//! ([`crate::xrefs_cli`]), with their text in the reading translation, most votes first. A click
+//! goes to the verse (a range's first verse the translation has).
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use bible_core::library::Library;
+use bible_core::xrefs::{Related, Xrefs};
+use bible_core::{Translation, VerseRef};
+use eframe::egui::text::{LayoutJob, TextFormat, TextWrapping};
+use eframe::egui::{self, Align2, FontId, Rect, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
+
+use crate::actions::Action;
+use crate::app::Settings;
+use crate::icons;
+use crate::theme::{self, text};
+use crate::widgets;
+use crate::xrefs_cli::{self, ATTRIBUTION, HOW_TO_IMPORT};
+
+#[derive(Default)]
+pub struct RelatedPanel {
+    verse: Option<VerseRef>,
+    /// The imported data, read on first use: `None` inside when there is none.
+    data: Option<Option<Result<Xrefs, String>>>,
+    /// When the imported file `data` was read from was last changed (`None`: there was none).
+    read_at: Option<SystemTime>,
+    /// Whether to look for cross-references imported since `data` was read, on the next draw.
+    again: bool,
+    /// The list for (verse, translation id).
+    list: Option<(VerseRef, String, Vec<Related>)>,
+}
+
+impl RelatedPanel {
+    pub fn open(&mut self, verse: VerseRef) {
+        self.verse = Some(verse);
+        // Look again for data imported since.
+        self.again = true;
+    }
+
+    /// The cross-references, read on first use and again when the panel opens after an import.
+    fn read_xrefs(&mut self, data_dir: &Path) {
+        let file = xrefs_cli::path(data_dir);
+        if std::mem::take(&mut self.again) && xrefs_cli::modified(&file) != self.read_at {
+            self.data = None;
+            self.list = None;
+        }
+        if self.data.is_none() {
+            self.read_at = xrefs_cli::modified(&file);
+            self.data = Some(xrefs_cli::load(data_dir).map(|r| r.map_err(|e| e.to_string())));
+        }
+    }
+
+    pub fn close(&mut self) {
+        self.verse = None;
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.verse.is_some()
+    }
+
+    /// Draws the panel in `ui` (its background already painted).
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        library: &Library,
+        settings: &Settings,
+        data_dir: &Path,
+        actions: &mut Vec<Action>,
+    ) {
+        let Some(verse) = self.verse else { return };
+        let p = settings.theme.palette();
+        let rect = ui.max_rect();
+        // The reading translation, or the KJV when it can't be read whole (an online one).
+        let t: Option<Arc<Translation>> =
+            library.load(&settings.translation).or_else(|_| library.load("kjv")).ok();
+        self.read_xrefs(data_dir);
+        let Some(data) = &self.data else { return };
+        let message = match (data, &t) {
+            (None, _) => Some(HOW_TO_IMPORT.to_string()),
+            (Some(Err(e)), _) => Some(format!("Couldn't read the cross-references: {e}")),
+            (_, None) => Some("No translation to show the verses in.".to_string()),
+            _ => None,
+        };
+        if let (Some(Ok(x)), Some(t)) = (data, &t)
+            && self.list.as_ref().is_none_or(|(v, id, _)| *v != verse || *id != t.meta.id)
+        {
+            self.list = Some((verse, t.meta.id.clone(), x.related(t, verse)));
+        }
+
+        // Header: title, the verse and count, close.
+        let header = Rect::from_min_size(rect.min, vec2(rect.width(), 66.0));
+        let name = t.as_ref().map_or(verse.book.ref_name(), |t| t.meta.ref_name(verse.book)).to_string();
+        let count = match (&message, &self.list) {
+            (None, Some((_, _, l))) => format!(" · {} verses", l.len()),
+            _ => String::new(),
+        };
+        ui.painter().text(
+            pos2(header.left() + 16.0, header.top() + 26.0),
+            Align2::LEFT_CENTER,
+            "Related verses",
+            text::UI_TITLE.font(),
+            p.ink,
+        );
+        ui.painter().text(
+            pos2(header.left() + 16.0, header.top() + 46.0),
+            Align2::LEFT_CENTER,
+            format!("{name} {}:{}{count}", verse.chapter, verse.verse),
+            text::SMALL.font(),
+            p.ink_2,
+        );
+        let close =
+            Rect::from_center_size(pos2(header.right() - 26.0, header.top() + 33.0), vec2(28.0, 28.0));
+        let resp = ui.interact(close, ui.scope_id().with("related-close"), Sense::click());
+        if let Some(fill) = widgets::hover_fill(ui, &resp, p, false) {
+            ui.painter().circle_filled(close.center(), 14.0, fill);
+        }
+        icons::heavy(|| {
+            icons::close(ui.painter(), Rect::from_center_size(close.center(), vec2(16.0, 16.0)), p.ink_2)
+        });
+        if resp.on_hover_text("Close").clicked() {
+            self.verse = None;
+        }
+        ui.painter().hline(header.x_range(), header.bottom() - 0.5, Stroke::new(1.0, p.separator));
+
+        let body =
+            Rect::from_min_max(pos2(rect.left(), header.bottom()), pos2(rect.right(), rect.bottom() - 40.0));
+        let mut child = ui.new_child(
+            egui::UiBuilder::new().max_rect(body).layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        child.set_clip_rect(body.intersect(ui.clip_rect()));
+        if let Some(m) = message {
+            egui::Frame::NONE.inner_margin(egui::Margin::same(16)).show(&mut child, |ui| {
+                ui.label(egui::RichText::new(m).color(p.ink_2).font(text::SMALL.font()));
+            });
+        } else if let (Some((_, _, list)), Some(t)) = (&self.list, &t) {
+            if list.is_empty() {
+                egui::Frame::NONE.inner_margin(egui::Margin::same(16)).show(&mut child, |ui| {
+                    ui.label(
+                        egui::RichText::new("No related verses.").color(p.ink_2).font(text::SMALL.font()),
+                    );
+                });
+            }
+            ScrollArea::vertical().auto_shrink(false).show(&mut child, |ui| {
+                egui::Frame::NONE.inner_margin(egui::Margin::same(8)).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    let width = ui.available_width();
+                    for rel in list {
+                        let body: Vec<String> = rel
+                            .verses
+                            .iter()
+                            .filter_map(|&i| t.verse_view(i))
+                            .map(|v| v.plain_text())
+                            .collect();
+                        let mut job = LayoutJob::single_section(
+                            body.join(" "),
+                            TextFormat {
+                                font_id: FontId::new(text::SNIPPET_SM.size, theme::family(theme::SERIF)),
+                                color: p.ink,
+                                line_height: Some(20.0),
+                                ..Default::default()
+                            },
+                        );
+                        job.wrap = TextWrapping {
+                            max_width: width - 16.0,
+                            max_rows: 4,
+                            break_anywhere: false,
+                            overflow_character: Some('…'),
+                        };
+                        let galley = ui.painter().layout_job(job);
+                        let h = 10.0 + 16.0 + 4.0 + galley.size().y + 10.0;
+                        let (r, resp) = ui.allocate_exact_size(vec2(width, h), Sense::click());
+                        if let Some(fill) = widgets::hover_fill(ui, &resp, p, false) {
+                            ui.painter().rect_filled(r, 10.0, fill);
+                        }
+                        let cy = r.top() + 18.0;
+                        ui.painter().text(
+                            pos2(r.left() + 8.0, cy),
+                            Align2::LEFT_CENTER,
+                            xrefs_cli::label(&t.meta, &rel.xref),
+                            theme::ui_semibold(text::SMALL.size),
+                            p.ink,
+                        );
+                        ui.painter().text(
+                            pos2(r.right() - 8.0, cy),
+                            Align2::RIGHT_CENTER,
+                            format!("{} votes", rel.xref.votes),
+                            theme::ui_font(11.0),
+                            p.ink_3,
+                        );
+                        ui.painter().galley(pos2(r.left() + 8.0, r.top() + 30.0), galley, p.ink);
+                        if resp.clicked()
+                            && let Some(v) = rel.verses.first().and_then(|&i| t.verse_view(i))
+                        {
+                            actions.push(Action::Jump {
+                                chapter: v.chapter,
+                                verse: Some(v.number),
+                                flash: true,
+                            });
+                        }
+                    }
+                });
+            });
+        }
+
+        // Footer: the attribution CC BY asks for.
+        let footer = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 40.0), rect.max);
+        ui.painter().hline(footer.x_range(), footer.top() + 0.5, Stroke::new(1.0, p.separator));
+        ui.painter().text(
+            pos2(footer.left() + 16.0, footer.center().y),
+            Align2::LEFT_CENTER,
+            ATTRIBUTION,
+            theme::ui_font(11.0),
+            p.ink_3,
+        );
+    }
+}

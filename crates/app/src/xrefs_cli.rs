@@ -3,6 +3,7 @@
 //! and the reader's "Related verses" panel ([`crate::related_panel`]) reads the same file.
 
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use anyhow::{Context, Result, bail};
 use bible_core::TranslationMeta;
@@ -23,6 +24,12 @@ pub fn path(data_dir: &Path) -> PathBuf {
 pub fn load(data_dir: &Path) -> Option<Result<Xrefs>> {
     let bytes = std::fs::read(path(data_dir)).ok()?;
     Some(Xrefs::decode(&bytes))
+}
+
+/// When the file at `path` was last changed, `None` when there is none: an import replaces the
+/// file, so a panel that read the data compares this to see whether to read it again.
+pub fn modified(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
 /// "John 3:16", "Rom 1:19–20", "Gen 1:31–2:3" in the translation's book names.

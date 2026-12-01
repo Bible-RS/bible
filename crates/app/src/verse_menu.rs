@@ -66,6 +66,7 @@ impl VerseMenu {
             Line::Separator,
             item(icons::compare, "Compare Translations", "C", Some(Action::Compare)),
             item(icons::columns, "Open in Parallel", "⇧⌘P", Some(Action::ToggleParallel)),
+            item(icons::link, "Related Verses", "", Some(Action::RelatedVerses)),
             Line::Separator,
             item(icons::text_cursor, "Select Verse Range", "⇧-click", None),
         ]
