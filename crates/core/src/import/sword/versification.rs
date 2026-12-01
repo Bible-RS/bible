@@ -99,6 +99,16 @@ impl Versification {
         Ok(folds)
     }
 
+    /// Whether German numbering carries a verse from another chapter into this KJV verse.
+    pub fn is_moved_into(self, book: BookId, chapter: u8, verse: u8) -> bool {
+        self == Self::German
+            && GERMAN_MOVES.iter().any(|m| {
+                m.book == book.0
+                    && m.to.0 == chapter
+                    && (m.to.1..=m.to.1 + (m.last - m.first)).contains(&verse)
+            })
+    }
+
     pub fn place(self, book: BookId, chapter: u8, verse: u8, folds: &[Fold]) -> Place {
         let same = Place::Verse(chapter, verse);
         for &fold in folds {
@@ -136,6 +146,22 @@ impl Versification {
     }
 }
 
+/// Where a particular CrossWire module departs from the versification it declares.
+pub(super) fn module_place(module: &str, book: BookId, chapter: u8, verse: u8) -> Option<Place> {
+    match (module, book.0, chapter, verse) {
+        // Finnish 1933/38 is NRSV-numbered, but its Psalm 13 is numbered the German way.
+        ("FinPR", PSALMS, 13, _) => Some(Versification::German.place(book, chapter, verse, &[])),
+        // Finnish 1992 returns to the KJV's numbers for the last two verses of 1 Kings 22,
+        ("FinPR92", FIRST_KINGS, 22, 52..) => Some(Place::Verse(chapter, verse)),
+        // and has no number for the horses and mules of Nehemiah 7:68.
+        ("FinPR92", NEHEMIAH, 7, 68..=72) => Some(Place::Verse(chapter, verse + 1)),
+        _ => None,
+    }
+}
+
+const FIRST_KINGS: u8 = 10;
+const NEHEMIAH: u8 = 15;
+const PSALMS: u8 = BookId::PSALMS.0;
 const JOEL: u8 = 28;
 const MALACHI: u8 = 38;
 const THIRD_JOHN: u8 = 63;

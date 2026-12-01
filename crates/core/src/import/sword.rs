@@ -6,12 +6,13 @@
 
 mod versification;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::Read;
 
 use anyhow::{Context, Result, bail, ensure};
 
-use self::versification::{Place, Versification};
+use self::versification::{Fold, Place, Versification, module_place};
 use super::osis::OsisHandler;
 use crate::books::{BookId, ChapterIdx, FIRST_NT_BOOK};
 use crate::model::{MarkKind, Style, TranslationBuilder, TranslationMeta};
@@ -223,7 +224,7 @@ pub fn read_module(
                     if raw.iter().all(u8::is_ascii_whitespace) {
                         continue;
                     }
-                    let text = if utf8 {
+                    let text: String = if utf8 {
                         String::from_utf8_lossy(&raw).into_owned()
                     } else {
                         raw.iter().map(|&b| b as char).collect()
@@ -237,7 +238,13 @@ pub fn read_module(
                             "the unlock key is not correct for this module"
                         );
                     }
-                    let (to_chapter, to_verse, title) = match v11n.place(book, ch, v, &folds) {
+                    let mut text = without_numbering_refs(&text);
+                    if conf.module == "FinPR92" && book == BookId::PSALMS {
+                        text = without_psalm_label(text);
+                    }
+                    let place = module_place(&conf.module, book, ch, v)
+                        .unwrap_or_else(|| v11n.place(book, ch, v, &folds));
+                    let (to_chapter, to_verse, title) = match place {
                         Place::Verse(c, v) => (c, v, false),
                         Place::PsalmTitle => (ch, 1, true),
                     };
@@ -256,7 +263,9 @@ pub fn read_module(
                     if verse == Some(to_verse) {
                         handler.b.text(" ");
                     } else {
-                        handler.b.begin_verse(to_verse as u32, to_verse as u32);
+                        let end =
+                            covered_end(&conf.module, v11n, &folds, book, (ch, v), (to_chapter, to_verse));
+                        handler.b.begin_verse(to_verse as u32, end as u32);
                         verse = Some(to_verse);
                     }
                     feed(&mut handler, markup, &text);
@@ -265,6 +274,79 @@ pub fn read_module(
         }
     }
     Ok(())
+}
+
+/// Takes out the `{chapter:verse}` references some modules keep in their text to say how their
+/// own tradition numbers it.
+fn without_numbering_refs(text: &str) -> Cow<'_, str> {
+    let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let mut out = String::new();
+    let mut kept = 0;
+    for (open, _) in text.match_indices('{') {
+        let Some(len) = text[open + 1..].find('}') else { break };
+        if text[open + 1..open + 1 + len].split_once(':').is_some_and(|(c, v)| number(c) && number(v)) {
+            out.push_str(&text[kept..open]);
+            // The reference may be all that separates two words.
+            out.push(' ');
+            kept = open + len + 2;
+        }
+    }
+    if kept == 0 {
+        return Cow::Borrowed(text);
+    }
+    out.push_str(&text[kept..]);
+    Cow::Owned(out)
+}
+
+/// CrossWire's Finnish 1992 module heads each psalm with a major section title, "Psalmi23",
+/// that only repeats the chapter's number.
+fn without_psalm_label(text: Cow<'_, str>) -> Cow<'_, str> {
+    const OPEN: &str = "<title type=\"x-ms\">Psalmi";
+    const CLOSE: &str = "</title>";
+    if let Some((before, rest)) = text.split_once(OPEN)
+        && let Some((number, after)) = rest.split_once(CLOSE)
+        && number.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Cow::Owned(format!("{before}{after}"));
+    }
+    text
+}
+
+/// The last KJV verse a module verse covers. A numbering with fewer verses puts two of the KJV's
+/// into one: at a chapter's end (Acts 19:40, Psalm 13 as the Finnish modules number it) the verse
+/// covers the rest of the KJV chapter, and in German numbering a skipped number before the next
+/// verse (2 Corinthians 13:12) is covered by the verse before it. A KJV verse that another
+/// verse of the module carries here (German Genesis 32:1 is Genesis 31:55) is not covered.
+/// `(ch, v)` is the module's chapter and verse, `(to_chapter, to_verse)` where it was placed.
+fn covered_end(
+    module: &str,
+    v11n: Versification,
+    folds: &[Fold],
+    book: BookId,
+    (ch, v): (u8, u8),
+    (to_chapter, to_verse): (u8, u8),
+) -> u8 {
+    if to_chapter != ch {
+        return to_verse;
+    }
+    let limit = if v == v11n.verses(book, ch) {
+        ChapterIdx::new(book, ch).map_or(to_verse, ChapterIdx::kjv_verses)
+    } else if v11n == Versification::German
+        // A module's own placements (Finnish 1992 leaves a number out on purpose) are not gaps.
+        && module_place(module, book, ch, v).is_none()
+        && module_place(module, book, ch, v + 1).is_none()
+        && let Place::Verse(c, next) = v11n.place(book, ch, v + 1, folds)
+        && c == to_chapter
+    {
+        next.saturating_sub(1)
+    } else {
+        to_verse
+    };
+    let mut end = to_verse;
+    while end < limit && !v11n.is_moved_into(book, to_chapter, end + 1) {
+        end += 1;
+    }
+    end
 }
 
 /// Adds one verse's markup to the builder.
@@ -852,6 +934,121 @@ pub(crate) mod tests {
         for (_, to, text) in verses {
             assert_eq!(t.find(to).map(|v| v.text), Some(text), "{to:?}");
         }
+    }
+
+    /// Some CrossWire modules keep the numbers of their own versification in the text, as
+    /// `{chapter:verse}`.
+    #[test]
+    fn numbering_references_are_left_out() {
+        let at = VerseRef::new;
+        let verses = [
+            (at(BookId::PSALMS, 3, 1), "A Psalm of David.{3:2} {3:3} Lord, how are they increased!"),
+            (
+                at(BookId::GENESIS, 1, 1),
+                "{1:1} In the beginning{1:2} God created {the} heaven: {a} {1:} {:2}.",
+            ),
+            // Nothing but a reference.
+            (at(BookId::GENESIS, 1, 2), "{1:3} "),
+        ];
+        let t = import(&build_module(&verses, false, None, ""), None).unwrap();
+        assert_eq!(t.find(verses[0].0).unwrap().text, "A Psalm of David. Lord, how are they increased!");
+        assert_eq!(
+            t.find(verses[1].0).unwrap().text,
+            "In the beginning God created {the} heaven: {a} {1:} {:2}."
+        );
+        assert_eq!(t.verse_count(), 2);
+    }
+
+    /// CrossWire's Finnish 1933/38 module is NRSV-numbered but for Psalm 13, where it keeps the
+    /// Finnish numbers: the superscription is verse 1 and the KJV's last two verses are one.
+    #[test]
+    fn finpr_numbers_psalm_13_its_own_way() {
+        let at = VerseRef::new;
+        let verses = [
+            (at(BookId::PSALMS, 13, 1), "To the chief Musician, A Psalm of David."),
+            (at(BookId::PSALMS, 13, 2), "How long wilt thou forget me, O Lord?"),
+            (at(BookId::PSALMS, 13, 6), "But I have trusted in thy mercy."),
+            (at(BookId::PSALMS, 14, 1), "The fool hath said in his heart."),
+        ];
+        let mut files = build_module(&verses, false, None, "");
+        let conf = files.0.get_mut("mods.d/test.conf").unwrap();
+        *conf = String::from_utf8(conf.clone()).unwrap().replace("[Test]", "[FinPR]").into_bytes();
+        let t = import(&files, None).unwrap();
+        let first = t.find(at(BookId::PSALMS, 13, 1)).unwrap();
+        assert_eq!(first.text, verses[1].1);
+        assert_eq!(t.mark_text(&first.marks[0]), verses[0].1);
+        assert_eq!(t.find(at(BookId::PSALMS, 13, 5)).unwrap().text, verses[2].1);
+        // The two verses the Finnish numbering joins stay one verse, readable by either number.
+        for n in [5, 6] {
+            let both = t.find(at(BookId::PSALMS, 13, n)).unwrap();
+            assert_eq!((both.text, both.number, both.number_end), (verses[2].1, 5, 6), "{n}");
+        }
+        assert_eq!(t.find(at(BookId::PSALMS, 14, 1)).unwrap().text, verses[3].1);
+        // Any other module's Psalm 13 stays as it is numbered.
+        let t = import(&build_module(&verses, false, None, ""), None).unwrap();
+        assert_eq!(t.find(at(BookId::PSALMS, 13, 1)).unwrap().text, verses[0].1);
+    }
+
+    /// German numbering has one verse fewer than the KJV at the end of Acts 19 and in 2 Corinthians 13
+    /// (where the last verse, the grace, keeps its KJV number 14): the verse before the gap covers it.
+    #[test]
+    fn a_german_verse_covers_the_kjv_verses_it_joins() {
+        let at = VerseRef::new;
+        let (acts, cor) = (BookId(43), BookId(46));
+        let module = [
+            (at(acts, 19, 39), "Settled in the regular assembly."),
+            (at(acts, 19, 40), "And when he had thus spoken, he dismissed the assembly."),
+            (at(cor, 13, 11), "Finally, brethren, farewell."),
+            (at(cor, 13, 12), "Greet one another. All the saints salute you."),
+            (at(cor, 13, 13), "The grace of the Lord Jesus Christ."),
+        ];
+        let t = import(&build_module_in(Versification::German, &module, false, None, ""), None).unwrap();
+        let span = |r| t.find(r).map(|v| (v.text, v.number, v.number_end));
+        assert_eq!(span(at(acts, 19, 39)).map(|s| (s.1, s.2)), Some((39, 39)));
+        for n in [40, 41] {
+            assert_eq!(span(at(acts, 19, n)), Some((module[1].1, 40, 41)), "Acts 19:{n}");
+        }
+        assert_eq!(span(at(cor, 13, 11)).map(|s| (s.1, s.2)), Some((11, 11)));
+        for n in [12, 13] {
+            assert_eq!(span(at(cor, 13, n)), Some((module[3].1, 12, 13)), "2 Cor 13:{n}");
+        }
+        assert_eq!(span(at(cor, 13, 14)), Some((module[4].1, 14, 14)));
+    }
+
+    /// CrossWire's Finnish 1992 module leaves German numbering at the end of two chapters, and
+    /// puts a label above each psalm that only repeats its number.
+    #[test]
+    fn finpr92_departs_from_german_numbering() {
+        let at = VerseRef::new;
+        let (kings, nehemiah) = (BookId(10), BookId(15));
+        // Module reference, where it belongs, and the text.
+        let verses = [
+            (at(kings, 22, 50), at(kings, 22, 49), "Then said Ahaziah."),
+            (at(kings, 22, 51), at(kings, 22, 50), "And Jehoshaphat slept with his fathers."),
+            (at(kings, 22, 52), at(kings, 22, 52), "And he did evil."),
+            (at(kings, 22, 53), at(kings, 22, 53), "For he served Baal."),
+            (at(nehemiah, 7, 67), at(nehemiah, 7, 67), "Beside their manservants."),
+            // KJV 7:68, the horses and mules, isn't in this numbering.
+            (at(nehemiah, 7, 68), at(nehemiah, 7, 69), "Their camels."),
+            (at(nehemiah, 7, 72), at(nehemiah, 7, 73), "So the priests dwelt in their cities."),
+        ];
+        let psalm = "<title type=\"x-ms\">Psalmi23</title>The Lord is my shepherd.";
+        let mut module: Vec<_> = verses.iter().map(|&(from, _, text)| (from, text)).collect();
+        module.push((at(BookId::PSALMS, 23, 1), psalm));
+        let mut files = build_module_in(Versification::German, &module, false, None, "");
+        let conf = files.0.get_mut("mods.d/test.conf").unwrap();
+        *conf = String::from_utf8(conf.clone()).unwrap().replace("[Test]", "[FinPR92]").into_bytes();
+        let t = import(&files, None).unwrap();
+        for (_, to, text) in verses {
+            assert_eq!(t.find(to).map(|v| v.text), Some(text), "{to:?}");
+        }
+        assert!(t.find(at(nehemiah, 7, 68)).is_none());
+        assert!(t.find(at(BookId::PSALMS, 23, 1)).unwrap().marks.is_empty());
+        // Another module keeps its major section headings and plain German numbering.
+        let t = import(&build_module_in(Versification::German, &module, false, None, ""), None).unwrap();
+        assert_eq!(t.find(at(kings, 22, 51)).unwrap().text, verses[2].2);
+        assert_eq!(t.find(at(nehemiah, 7, 68)).unwrap().text, verses[5].2);
+        assert_eq!(t.mark_text(&t.find(at(BookId::PSALMS, 23, 1)).unwrap().marks[0]), "Psalmi23");
     }
 
     #[test]
