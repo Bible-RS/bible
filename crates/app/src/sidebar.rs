@@ -255,6 +255,11 @@ impl Sidebar {
         self.key = None;
     }
 
+    /// `id`'s word-form index has just been built: read it again.
+    pub fn reload_word_forms(&mut self, id: &str) {
+        self.word_forms.forget(id);
+    }
+
     pub fn query(&self) -> &str {
         &self.query
     }
