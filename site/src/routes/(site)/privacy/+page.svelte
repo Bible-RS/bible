@@ -48,7 +48,7 @@
 		Drive then uploads your study library and downloads changes from your other devices. The app
 		makes no network connections of its own, and the seven translations are inside it.
 	</p>
-	<p>The Mac app goes online for two things only:</p>
+	<p>The Mac app goes online for these only:</p>
 	<ul>
 		<li>
 			Checking for updates, which downloads the list of releases from GitHub. The request carries
@@ -59,6 +59,16 @@
 			asks that publisher's server directly for the chapters you open, with your API key where one
 			is needed. For API.Bible it also reports which passages were shown, with random identifiers,
 			as API.Bible's terms require. Each publisher's own privacy policy covers those requests.
+		</li>
+		<li>
+			Search by meaning, if you set it up. When you tick Meaning under the search field (with text
+			already in the field, that sends it at once), press Return while it is ticked, or run
+			<code>bible-rs meaning</code>, the app sends what you typed, with its own instructions to the
+			model (they name the translation you are reading and its language) and your API key if you
+			gave one, to Anthropic or to the OpenAI-compatible server whose address you entered. A key
+			for an OpenAI-compatible server goes only to the address it was saved for. It sends
+			no verse text, notes or highlights. That provider's privacy
+			policy covers the request.
 		</li>
 	</ul>
 
