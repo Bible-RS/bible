@@ -226,27 +226,31 @@ fn selected(ids: &[String]) -> Vec<&'static Source> {
 }
 
 fn fetch(root: &Path, s: &Source) -> Result<PathBuf> {
+    let url = format!("https://ebible.org/Scriptures/{}_usfm.zip", s.ebible_id);
+    download(root, &format!("{}_usfm.zip", s.ebible_id), &url, s.sha256, s.ebible_id)
+}
+
+/// `.sources/<file_name>`, downloaded from `url` unless already there, and checked against its pin.
+fn download(root: &Path, file_name: &str, url: &str, sha256: &str, what: &str) -> Result<PathBuf> {
     let dir = root.join(".sources");
     std::fs::create_dir_all(&dir)?;
-    let file = dir.join(format!("{}_usfm.zip", s.ebible_id));
+    let file = dir.join(file_name);
     if !file.exists() {
-        let url = format!("https://ebible.org/Scriptures/{}_usfm.zip", s.ebible_id);
         eprintln!("downloading {url}");
-        let status = Command::new("curl").args(["-fsSL", "-o"]).arg(&file).arg(&url).status()?;
+        let status = Command::new("curl").args(["-fsSL", "-o"]).arg(&file).arg(url).status()?;
         if !status.success() {
             bail!("download failed: {url}");
         }
     }
     let digest = hex(&Sha256::digest(std::fs::read(&file)?));
-    if digest != s.sha256 {
+    if digest != sha256 {
         if std::env::var_os("XTASK_ACCEPT_UPDATED_SOURCES").is_some() {
-            eprintln!("warning: {} changed upstream; new sha256 = {digest}", s.ebible_id);
+            eprintln!("warning: {what} changed upstream; new sha256 = {digest}");
         } else {
             bail!(
-                "{} sha256 mismatch: expected {}, got {digest}. The upstream file changed; review it, then \
-                 update the pin (or set XTASK_ACCEPT_UPDATED_SOURCES=1).",
-                file.display(),
-                s.sha256
+                "{} sha256 mismatch: expected {sha256}, got {digest}. The upstream file changed; review it, \
+                 then update the pin (or set XTASK_ACCEPT_UPDATED_SOURCES=1).",
+                file.display()
             );
         }
     }
