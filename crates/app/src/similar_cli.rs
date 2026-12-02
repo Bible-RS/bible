@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! bible-rs similar export -t kr38 > kr38.jsonl        (one {"key","ref","text"} per verse)
-//! uv run scripts/similar-verses.py kr38.jsonl similar.tsv
+//! uv run scripts/similar-verses.py kr38.jsonl similar.tsv [--model NAME]   (NAME: a key of its MODELS)
 //! bible-rs similar import similar.tsv                 (into <data>/similar/<translation>.similar.zst)
 //! ```
 //!
