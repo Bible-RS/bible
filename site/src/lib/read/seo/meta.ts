@@ -45,6 +45,30 @@ export const bookTitle = (book: Book, abbrev: string) =>
 export const translationTitle = (name: string, abbrev: string) => `${name} (${abbrev}) – All 66 Books${BRAND}`;
 
 /**
+ * /read is the reader's own page. It opens where the reader left off, or at the welcome on a first
+ * visit, so it names itself and its translations instead of the chapter it carries.
+ */
+export function readerMeta(translations: { abbrev: string }[]): PageMeta & { type: 'website' } {
+	const abbrevs = translations.map((t) => t.abbrev);
+	const n = abbrevs.length;
+	const list = n > 1 ? `${abbrevs.slice(0, -1).join(', ')} and ${abbrevs[n - 1]}` : (abbrevs[0] ?? '');
+	const count = `${n} ${n === 1 ? 'Translation' : 'Translations'}`;
+	return {
+		title: `Read the Bible Online Free – ${count}${BRAND}`,
+		description: clip(
+			`Read the Bible free online in ${count.toLowerCase()}: ${list}. No account needed; it works offline and opens where you left off.`,
+			155
+		),
+		path: '/read',
+		crumbs: [
+			{ name: 'Home', path: '/' },
+			{ name: 'Read online', path: '/read' }
+		],
+		type: 'website'
+	};
+}
+
+/**
  * `John 3:16 KJV – "For God so loved the…" | Simply My Bible`: as many of the verse's opening words
  * as fit in 60 characters, and never fewer than 20 characters of them.
  */

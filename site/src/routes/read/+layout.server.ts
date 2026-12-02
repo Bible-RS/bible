@@ -1,14 +1,15 @@
 import { error } from '@sveltejs/kit';
 import { bookOf, chapterFromPath, chapterPath } from '#lib/read/books.js';
 import { chapterLabel, core, DEFAULT_CHAPTER, DEFAULT_TRANSLATION } from '#lib/read/core.js';
-import { chapterTitle, clip, crumbs } from '#lib/read/seo/meta.js';
+import { chapterTitle, clip, crumbs, readerMeta } from '#lib/read/seo/meta.js';
 import { contentOptions, defaultTypography } from '#lib/read/settings.js';
 import type { LayoutServerLoad } from './$types';
 
 /**
  * Every reader page carries its chapter, typeset with the default settings, so it hydrates at once;
- * the core loads in the background for everything else. /read is John 1 until the saved place loads,
- * so it names John 1 as its canonical address.
+ * the core loads in the background for everything else. /read carries John 1 until the saved place
+ * loads or the welcome opens. It is the reader's own page, so it is its own canonical address and
+ * has its own title and description.
  */
 export const load: LayoutServerLoad = async ({ params }) => {
 	const c = await core();
@@ -41,6 +42,7 @@ export const load: LayoutServerLoad = async ({ params }) => {
 		short: `${book.abbrev} ${n}`,
 		title: chapterTitle(chapterLabel(chapter), info.abbrev),
 		description: clip(text, 155),
-		crumbs: crumbs(info, book, n)
+		crumbs: crumbs(info, book, n),
+		...(params.book ? {} : readerMeta(translations))
 	};
 };

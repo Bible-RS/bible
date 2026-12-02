@@ -462,7 +462,9 @@ also a static page that search engines can index.
   `/read/<translation>/<book>/<chapter>`, with its title, a description taken from its first
   verses, a canonical URL and a sitemap entry. The server runs the same wasm module in Node to typeset
   the chapter with the default settings, so the page is readable before any script runs.
-  `/read` itself restores the saved place, and names John 1 as its canonical URL.
+  `/read` itself restores the saved place, or shows the welcome on a first visit. It carries John 1
+  until then, but it is the way into the reader and not John 1's page. So it is its own canonical
+  URL, its title and description name the translations, and the sitemap lists it.
 - **The reader's places are real links that it follows itself.** Its controls were buttons, so a
   chapter page had no `<a href>` at all. The sidebar's books and chapters (rendered on the server
   for the book being read), the book picker and the translation menu are now links

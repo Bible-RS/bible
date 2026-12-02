@@ -45,13 +45,15 @@
 			chapter: number;
 			content: ChapterContent;
 			restore: boolean;
-			/** The canonical address (/read names John 1's). */
+			/** The canonical address. /read names itself, not John 1. */
 			path: string;
 			label: string;
 			short: string;
 			title: string;
 			description: string;
 			crumbs: Crumb[];
+			/** The link preview's kind. /read is a website, a chapter page an article. */
+			type?: 'article' | 'website';
 		};
 	}
 
@@ -104,8 +106,11 @@
 		return { size, lineHeight: Math.round((size * 36) / 22) / size, measure: 680 / 22 };
 	});
 
+	/** The tab follows the chapter being read. While /read shows the welcome, it keeps the page's title. */
 	const title = $derived(
-		app.core ? chapterTitle(chapterLabel(app.here.chapter), app.info(s.translation)?.abbrev ?? '') : data.title
+		app.core && !app.onboarding
+			? chapterTitle(chapterLabel(app.here.chapter), app.info(s.translation)?.abbrev ?? '')
+			: data.title
 	);
 
 	onMount(() => {
@@ -280,6 +285,7 @@
 	description={data.description}
 	path={data.path}
 	crumbs={data.crumbs}
+	type={data.type}
 	noindex={app.isLive(s.translation)}
 />
 

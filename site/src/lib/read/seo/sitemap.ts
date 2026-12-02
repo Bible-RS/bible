@@ -36,6 +36,7 @@ async function list(): Promise<Sitemap[]> {
 			file: 'pages.xml',
 			paths: [
 				'/',
+				'/read',
 				'/privacy',
 				'/support',
 				'/ark-of-the-covenant',
