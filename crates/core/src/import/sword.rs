@@ -485,8 +485,8 @@ impl Sapphire {
             s.avalanche = 5;
             s.last_plain = 7;
             s.last_cipher = 11;
-            for i in 0..256 {
-                s.cards[i] = (255 - i) as u8;
+            for (i, c) in s.cards.iter_mut().enumerate() {
+                *c = (255 - i) as u8;
             }
             return s;
         }
@@ -730,6 +730,13 @@ pub(crate) mod tests {
         let mut dec = enc.clone();
         Sapphire::new(b"key").decrypt_in_place(&mut dec);
         assert_eq!(dec, msg);
+    }
+
+    #[test]
+    fn sapphire_empty_key_is_hash_init() {
+        let s = Sapphire::new(b"");
+        assert!(s.cards.iter().rev().copied().eq(0..=255u8), "cards in reverse order");
+        assert_eq!((s.rotor, s.ratchet, s.avalanche, s.last_plain, s.last_cipher), (1, 3, 5, 7, 11));
     }
 
     #[test]
