@@ -36,6 +36,22 @@ every source above; copies of those statements are reproduced in [`bibles.md`](b
   text, no derived index, no test fixtures. They can be imported from a file the user owns or
   fetched with the user's own API key (see the README).
 
+## SWORD verse counts (German versification)
+
+The SWORD importer ([`versification.rs`](../crates/core/src/import/sword/versification.rs)) needs
+the number of verses in each chapter of a module's versification. The German counts
+(`GERMAN_VERSES`: the chapters that differ from the KJV) are counted from Luther 1912, which is
+in the public domain: the file `deu-luther1912.osis.xml` of
+[open-bibles](https://github.com/seven1m/open-bibles), with Num 25, 1 Chr 12 and Ps 13 checked
+against a [1922 Berlin printing of the 1912 text](https://archive.org/details/diebibeloderdie00luth).
+Ps 13 has the printing's six verses; Num 25:19 and 1 Chr 12:41 follow the verse division of the
+Westminster Leningrad Codex (public domain,
+[morphhb](https://github.com/openscriptures/morphhb)). All counts are cross-checked against
+`include/canon_german.h` in CrossWire's SWORD library (GPL-2.0); the KJV and NRSV counts match its
+`canon.h` and `canon_nrsv.h`. Verse counts are facts about how the printed editions number their
+text. No SWORD code or data file is included, and the mapping from German to KJV numbering
+(`GERMAN_MOVES`) is bible-rs's own: `canon_german.h` carries none.
+
 ## Fonts — SIL Open Font License 1.1
 
 | Font | Use | Source | Licence |

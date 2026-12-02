@@ -826,16 +826,18 @@ fn hanging(galley: Arc<Galley>, hang: f32) -> Arc<Galley> {
 
 /// The heading at the top of a chapter. Chapter 1 shows the book's title, its long name and a
 /// CHAPTER 1 label; later chapters a book-name label over a large numeral; psalms a left-aligned
-/// PSALM n label followed by the psalm's own heading and title.
+/// PSALM n label (in the translation's name for the book) followed by the psalm's own heading and title.
 fn chapter_head(b: &mut Builder<'_, '_>, t: Option<&Translation>, c: ChapterIdx, single_column: bool) {
     let cx = b.cx;
     let p = cx.p();
     let short =
         t.map(|t| t.meta.book_short(c.book()).to_string()).unwrap_or_else(|| c.book().name().to_string());
+    // A psalm's name as a reference gives it: "Psalm" in English, "Ps." in Finnish.
+    let psalm = t.map_or_else(|| c.book().ref_name().to_string(), |t| t.meta.ref_name(c.book()).to_string());
     if cx.typo.quiet_head {
         // Focus mode: the book, chapter and translation in one tertiary line, 16 pt above a
         // 20 pt gap.
-        let book = if c.book() == BookId::PSALMS { "Psalm".to_string() } else { short.clone() };
+        let book = if c.book() == BookId::PSALMS { psalm } else { short.clone() };
         let abbrev = t.map(|t| t.meta.abbrev.clone()).unwrap_or_default();
         let label = format!("{} {} · {abbrev}", book.to_uppercase(), c.chapter());
         b.label_line_in(&label, single_column, p.ink_3);
@@ -846,7 +848,7 @@ fn chapter_head(b: &mut Builder<'_, '_>, t: Option<&Translation>, c: ChapterIdx,
         return;
     }
     if c.book() == BookId::PSALMS && single_column {
-        b.label_line(&format!("PSALM {}", c.chapter()), false);
+        b.label_line(&format!("{} {}", psalm.to_uppercase(), c.chapter()), false);
         b.psalm_head = true;
         b.space = cx.s(16.0);
         b.after_heading = true;
@@ -856,9 +858,7 @@ fn chapter_head(b: &mut Builder<'_, '_>, t: Option<&Translation>, c: ChapterIdx,
     b.y += cx.s(16.0);
     if c.chapter() == 1 {
         b.serif_line(&short, SERIF_DISPLAY, display.0, display.1, display.2, p.ink, true);
-        let long = t
-            .map(|t| t.meta.books.get(c.book().index()).map(|b| b.long.clone()).unwrap_or_default())
-            .unwrap_or_default();
+        let long = t.map(|t| t.meta.book_long(c.book()).to_string()).unwrap_or_default();
         if !long.is_empty() && long != short && single_column {
             b.y += cx.s(4.0);
             let (size, lh) = (cx.s(text::SUBTITLE.size).round(), cx.s(text::SUBTITLE.line_height));
@@ -1071,7 +1071,9 @@ pub fn layout_parallel(
             _ => None,
         });
         let label = if c.book() == BookId::PSALMS {
-            format!("PSALM {}", c.chapter())
+            let name =
+                first_t.map_or_else(|| c.book().ref_name().into(), |t| t.meta.ref_name(c.book()).to_string());
+            format!("{} {}", name.to_uppercase(), c.chapter())
         } else {
             let name = first_t
                 .map(|t| t.meta.book_short(c.book()).to_string())

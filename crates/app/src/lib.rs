@@ -38,6 +38,7 @@ pub mod platform;
 pub mod probe;
 pub mod reader;
 pub mod reading;
+pub mod ref_label;
 pub mod related_panel;
 pub mod settings_ui;
 pub mod share_sheet;
