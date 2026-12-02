@@ -36,6 +36,65 @@ pub struct Similar {
 
 const MAGIC: &[u8; 8] = b"SIMILAR\x01";
 
+/// The verses a list ranks per source, and the rows a fused list keeps (spec §7).
+pub const TOP: usize = 20;
+/// The rank offset of reciprocal rank fusion: a row at rank `r` scores `1 / (RRF_K + r)`.
+pub const RRF_K: f64 = 60.0;
+
+/// The resolution step of [`Similar::related`], for any pair list (spec §8): each pair's `to` as
+/// the verse of `t` that covers it, in the order given, each verse once, leaving out `v`'s own
+/// verse, verses `t` lacks and the verse indices in `shown`.
+/// A verse of a fused list: its index in the display translation, its rank-fusion score and the
+/// sources that ranked it, in the order the lists were given.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fused {
+    pub verse: u32,
+    pub score: f64,
+    pub sources: Vec<String>,
+}
+
+/// Reciprocal rank fusion (spec §7–§8): each list's first `top` rows ranked 1.., a verse scoring
+/// `1 / (RRF_K + rank)` per list that ranks it. Rows are keyed by the resolved verse index, so two
+/// targets one verse of `t` covers are one row, tagged with every source that ranked it. The
+/// `top` highest scores are kept, ties by the verse's start key (R6).
+pub fn fuse(t: &Translation, lists: &[(&str, &[SimilarVerse])], top: usize) -> Vec<Fused> {
+    let mut out: Vec<Fused> = Vec::new();
+    let mut at: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
+    for &(source, rows) in lists {
+        for (rank, row) in rows.iter().take(top).enumerate() {
+            let i = *at.entry(row.verse).or_insert_with(|| {
+                out.push(Fused { verse: row.verse, score: 0.0, sources: Vec::new() });
+                out.len() - 1
+            });
+            let f = &mut out[i];
+            // A list ranks a verse once, at its best rank.
+            if f.sources.last().is_none_or(|s| s != source) {
+                f.score += 1.0 / (RRF_K + (rank + 1) as f64);
+                f.sources.push(source.to_string());
+            }
+        }
+    }
+    let start = |verse: u32| t.verse_view(verse).map_or(u32::MAX, |view| view.reference().key());
+    out.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| start(a.verse).cmp(&start(b.verse))));
+    out.truncate(top);
+    out
+}
+
+pub fn resolve_pairs(t: &Translation, v: VerseRef, shown: &[u32], pairs: Vec<Pair>) -> Vec<SimilarVerse> {
+    let mut seen: std::collections::HashSet<u32> = shown.iter().copied().collect();
+    seen.extend(t.find(v).map(|o| o.index));
+    let mut out = Vec::new();
+    for pair in pairs {
+        let x = Xref { from: pair.from, to: pair.to, to_end: pair.to, votes: 0 };
+        if let Some(&verse) = resolve(t, &x).first()
+            && seen.insert(verse)
+        {
+            out.push(SimilarVerse { pair, verse });
+        }
+    }
+    out
+}
+
 impl Similar {
     /// Parses the tool's TSV: `# model: <name>` and `# translation: <id>` lines, then
     /// `from_key<TAB>to_key<TAB>score` rows ([`VerseRef::key`]).
@@ -96,18 +155,7 @@ impl Similar {
         let mut pairs: Vec<Pair> =
             numbers.flat_map(|n| self.from_verse(VerseRef::new(v.book, v.chapter, n))).collect();
         pairs.sort_by(|a, b| b.score.total_cmp(&a.score));
-        let mut seen: std::collections::HashSet<u32> = shown.iter().copied().collect();
-        seen.extend(own.map(|o| o.index));
-        let mut out = Vec::new();
-        for pair in pairs {
-            let x = Xref { from: pair.from, to: pair.to, to_end: pair.to, votes: 0 };
-            if let Some(&verse) = resolve(t, &x).first()
-                && seen.insert(verse)
-            {
-                out.push(SimilarVerse { pair, verse });
-            }
-        }
-        out
+        resolve_pairs(t, v, shown, pairs)
     }
 
     /// A compact binary form (zstd): the magic, the model and translation (length-prefixed),
@@ -234,6 +282,29 @@ mod tests {
     }
 
     #[test]
+    fn a_pair_list_resolves_like_related() {
+        let t = kjv();
+        let s = Similar::parse(&tsv(&[
+            (v(42, 3, 16), v(61, 4, 10), 0.9),
+            (v(42, 3, 16), v(44, 5, 8), 0.85),
+            (v(42, 3, 16), v(61, 4, 9), 0.8),
+            (v(42, 3, 16), v(42, 3, 17), 0.7),
+            (v(42, 3, 16), v(42, 3, 16), 0.6),
+        ]))
+        .unwrap();
+        for shown in [vec![], vec![t.find(v(44, 5, 8)).unwrap().index]] {
+            let got = resolve_pairs(&t, v(42, 3, 16), &shown, s.from_verse(v(42, 3, 16)));
+            assert_eq!(got, s.related(&t, v(42, 3, 16), &shown));
+        }
+        let rom = t.find(v(44, 5, 8)).unwrap().index;
+        let got: Vec<u32> = resolve_pairs(&t, v(42, 3, 16), &[rom], s.from_verse(v(42, 3, 16)))
+            .iter()
+            .map(|r| r.verse)
+            .collect();
+        assert_eq!(got, vec![t.find(v(61, 4, 9)).unwrap().index]);
+    }
+
+    #[test]
     fn resolves_to_the_covering_verse_once_and_skips_the_missing_and_itself() {
         let t = kjv();
         let s = Similar::parse(&tsv(&[
@@ -246,5 +317,89 @@ mod tests {
         let got: Vec<(VerseRef, u32)> =
             s.related(&t, v(42, 3, 16), &[]).iter().map(|r| (r.pair.to, r.verse)).collect();
         assert_eq!(got, vec![(v(61, 4, 10), t.find(v(61, 4, 9)).unwrap().index)]);
+    }
+
+    // Made-up verses (no real text): Genesis 1:1-6, with 1:3-4 joined as an import can have them.
+    fn grid() -> Translation {
+        let mut b =
+            TranslationBuilder::new(TranslationMeta { id: "toy".into(), ..TranslationMeta::default() });
+        b.begin_book(BookId(0));
+        b.begin_chapter(1);
+        for (n, end) in [(1, 1), (2, 2), (3, 4), (5, 5), (6, 6)] {
+            b.begin_verse(n, end);
+            b.text("x");
+        }
+        b.finish()
+    }
+
+    /// A source's resolved list: rows pointing at Genesis 1 verses, in rank order.
+    fn list(t: &Translation, verses: &[u8]) -> Vec<SimilarVerse> {
+        let from = v(0, 31, 1);
+        let rows = verses.iter().map(|&n| {
+            let to = v(0, 1, n);
+            SimilarVerse { pair: Pair { from, to, score: 0.5 }, verse: t.find(to).unwrap().index }
+        });
+        rows.collect()
+    }
+
+    fn fused(t: &Translation, got: &[Fused]) -> Vec<(VerseRef, Vec<String>)> {
+        got.iter().map(|f| (t.verse_view(f.verse).unwrap().reference(), f.sources.clone())).collect()
+    }
+
+    fn tags(names: &[&str]) -> Vec<String> {
+        names.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn one_list_fuses_to_its_own_order() {
+        let t = grid();
+        let a = list(&t, &[5, 2, 6]);
+        let got = fuse(&t, &[("web", &a)], TOP);
+        let a_ = tags(&["web"]);
+        assert_eq!(fused(&t, &got), [(v(0, 1, 5), a_.clone()), (v(0, 1, 2), a_.clone()), (v(0, 1, 6), a_)]);
+        let scores: Vec<f64> = got.iter().map(|f| f.score).collect();
+        assert_eq!(scores, [1.0 / 61.0, 1.0 / 62.0, 1.0 / 63.0]);
+    }
+
+    #[test]
+    fn a_verse_in_two_lists_carries_both_tags_and_outranks_one_list_verses() {
+        let t = grid();
+        let (a, b) = (list(&t, &[1, 6]), list(&t, &[6, 2]));
+        let got = fuse(&t, &[("web", &a), ("orig", &b)], TOP);
+        assert_eq!(
+            fused(&t, &got),
+            [
+                (v(0, 1, 6), tags(&["web", "orig"])),
+                (v(0, 1, 1), tags(&["web"])),
+                (v(0, 1, 2), tags(&["orig"]))
+            ]
+        );
+        assert_eq!(got[0].score, 1.0 / 62.0 + 1.0 / 61.0);
+    }
+
+    #[test]
+    fn rows_of_one_verse_fuse_and_equal_scores_follow_the_start_key() {
+        let t = grid();
+        // 1:4 and 1:3 are one verse here; 1:5 and 1:2 tie at rank 1 and 2.
+        let (a, b) = (list(&t, &[5, 4]), list(&t, &[2, 3]));
+        let got = fuse(&t, &[("web", &a), ("kr38", &b)], TOP);
+        assert_eq!(
+            fused(&t, &got),
+            [
+                (v(0, 1, 3), tags(&["web", "kr38"])),
+                (v(0, 1, 2), tags(&["kr38"])),
+                (v(0, 1, 5), tags(&["web"])),
+            ]
+        );
+    }
+
+    #[test]
+    fn only_each_lists_top_rows_rank_and_tag() {
+        let t = grid();
+        let (a, b) = (list(&t, &[1, 2, 6]), list(&t, &[6]));
+        let got = fuse(&t, &[("web", &a), ("orig", &b)], 2);
+        // 1:6 is third in `web`, so only `orig` ranks it; the fused list keeps the top 2.
+        assert_eq!(fused(&t, &got), [(v(0, 1, 1), tags(&["web"])), (v(0, 1, 6), tags(&["orig"]))]);
+        assert_eq!(got[1].score, 1.0 / 61.0);
     }
 }
