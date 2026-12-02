@@ -7,7 +7,6 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use std::time::SystemTime;
 
 use bible_core::library::Library;
 use bible_core::strongs::{Entry, Number, Strongs, Word};
@@ -30,12 +29,6 @@ const DEFINITION: usize = 400;
 #[derive(Default)]
 pub struct StrongsPanel {
     verse: Option<VerseRef>,
-    /// The imported data, read on first use: `None` inside when there is none.
-    data: Option<Option<Result<Strongs, String>>>,
-    /// When the imported file `data` was read from was last changed (`None`: there was none).
-    read_at: Option<SystemTime>,
-    /// Whether to look for Strong's data imported since `data` was read, on the next draw.
-    again: bool,
     /// The word opened: its number and the verses tagged with it. `None` shows the word list.
     opened: Option<(Number, Vec<VerseRef>)>,
     /// The view just changed: scroll back to its top.
@@ -48,20 +41,6 @@ impl StrongsPanel {
         self.verse = Some(verse);
         self.opened = None;
         self.scroll = true;
-        // Look again for data imported since.
-        self.again = true;
-    }
-
-    /// The Strong's data, read on first use and again when the panel opens after an import.
-    fn read_strongs(&mut self, data_dir: &Path) {
-        let file = strongs_cli::path(data_dir);
-        if std::mem::take(&mut self.again) && crate::xrefs_cli::modified(&file) != self.read_at {
-            self.data = None;
-        }
-        if self.data.is_none() {
-            self.read_at = crate::xrefs_cli::modified(&file);
-            self.data = Some(strongs_cli::load(data_dir).map(|r| r.map_err(|e| e.to_string())));
-        }
     }
 
     pub fn close(&mut self) {
@@ -85,6 +64,7 @@ impl StrongsPanel {
         library: &Library,
         settings: &Settings,
         data_dir: &Path,
+        shared: &mut strongs_cli::Shared,
         actions: &mut Vec<Action>,
     ) {
         let Some(verse) = self.verse else { return };
@@ -141,7 +121,7 @@ impl StrongsPanel {
                 egui::Frame::NONE.inner_margin(egui::Margin::same(8)).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     let width = ui.available_width();
-                    self.content(ui, t, p, width, verse, data_dir, actions);
+                    self.content(ui, t, p, width, verse, data_dir, shared, actions);
                 });
             });
         } else {
@@ -177,10 +157,10 @@ impl StrongsPanel {
         width: f32,
         verse: VerseRef,
         data_dir: &Path,
+        shared: &mut strongs_cli::Shared,
         actions: &mut Vec<Action>,
     ) {
-        self.read_strongs(data_dir);
-        let Some(data) = &self.data else { return };
+        let data = shared.strongs(data_dir);
         if std::mem::take(&mut self.scroll) {
             let top = Rect::from_min_size(ui.cursor().min, vec2(width, 0.0));
             ui.scroll_to_rect(top, Some(Align::TOP));
@@ -314,7 +294,7 @@ fn entry_view(
         if v.number_end > v.number {
             label += &format!("–{}", v.number_end);
         }
-        if row(ui, t, p, width, label, String::new(), &[v.index]) {
+        if row(ui, t, p, width, label, String::new(), None, &[v.index]) {
             jump(t, Some(&v.index), actions);
         }
     }
@@ -334,7 +314,7 @@ fn trimmed(s: &str) -> String {
 }
 
 /// Hebrew letters, points and accents, and their presentation forms.
-fn is_hebrew(c: char) -> bool {
+pub(crate) fn is_hebrew(c: char) -> bool {
     matches!(c, '\u{0590}'..='\u{05ff}' | '\u{fb1d}'..='\u{fb4f}')
 }
 
@@ -395,33 +375,6 @@ mod tests {
     use super::*;
     use bible_core::books::BookId;
     use bible_core::strongs::Builder;
-
-    #[test]
-    fn opening_again_reads_strongs_data_imported_since() {
-        let dir = std::env::temp_dir().join(format!("bible-rs-strongs-again-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let verse = VerseRef::new(BookId(42), 3, 16);
-        let mut panel = StrongsPanel::default();
-        let count = |panel: &StrongsPanel| match &panel.data {
-            Some(Some(Ok(s))) => s.word_count(),
-            _ => 0,
-        };
-        panel.open(verse);
-        panel.read_strongs(&dir);
-        assert!(count(&panel) > 0, "the bundled Strong's data");
-
-        let mut builder = Builder::default();
-        builder.lexicon("G0025\tG0025 =\tG0025\tἀγαπάω\tagapaō\tG:V\tmy own gloss\tto love\n");
-        let path = strongs_cli::path(&dir);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, builder.finish().encode().unwrap()).unwrap();
-        panel.read_strongs(&dir);
-        assert!(count(&panel) > 0, "read again only when the panel opens");
-        panel.open(verse);
-        panel.read_strongs(&dir);
-        assert_eq!(count(&panel), 0, "the imported Strong's data");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 
     // A few rows of STEPBible-Data (TAHOT, TAGNT, TBESH and TBESG, cut down; some references and
     // numbers changed for the test), © Tyndale House Cambridge / STEPBible.org, CC BY 4.0.

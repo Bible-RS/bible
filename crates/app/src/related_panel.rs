@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use bible_core::library::Library;
-use bible_core::similar_panel::Row;
+use bible_core::similar_panel::{Original, Row};
 use bible_core::xrefs::{Related, Xrefs};
 use bible_core::{Translation, VerseRef};
 use eframe::egui::text::{LayoutJob, TextFormat, TextWrapping};
@@ -19,6 +19,8 @@ use crate::actions::Action;
 use crate::app::Settings;
 use crate::icons;
 use crate::similar_cli::{self, HOW_TO_BUILD, Loaded};
+use crate::strongs_cli;
+use crate::strongs_panel::is_hebrew;
 use crate::theme::{self, text};
 use crate::widgets;
 use crate::xrefs_cli::{self, ATTRIBUTION, HOW_TO_IMPORT};
@@ -42,6 +44,8 @@ pub struct RelatedPanel {
     similar_again: bool,
     /// The similar verses for (verse, translation id), cross-references left out.
     similar_list: Option<(VerseRef, String, Vec<Row>)>,
+    /// Whether the original words took part in `similar_list`.
+    orig_used: bool,
 }
 
 impl RelatedPanel {
@@ -99,6 +103,7 @@ impl RelatedPanel {
         library: &Library,
         settings: &Settings,
         data_dir: &Path,
+        shared: &mut strongs_cli::Shared,
         actions: &mut Vec<Action>,
     ) {
         let Some(verse) = self.verse else { return };
@@ -132,10 +137,15 @@ impl RelatedPanel {
                 }
                 _ => Vec::new(),
             };
+            // The original words come from the Strong's data Original Words shows too; the index
+            // is built on this first open and kept.
+            let orig = shared.original(data_dir);
+            self.orig_used = orig.is_some();
+            let original = orig.as_ref().map(|(strongs, index)| Original { strongs, index });
             self.similar_list = Some((
                 verse,
                 t.meta.id.clone(),
-                s.list(t, verse, &shown, &similar_cli::bundled_abbrev, None),
+                s.list(t, verse, &shown, &similar_cli::bundled_abbrev, original),
             ));
         }
 
@@ -202,7 +212,7 @@ impl RelatedPanel {
                             for rel in list {
                                 let right = format!("{} votes", rel.xref.votes);
                                 let label = xrefs_cli::label(&t.meta, &rel.xref);
-                                if row(ui, t, p, width, label, right, &rel.verses) {
+                                if row(ui, t, p, width, label, right, None, &rel.verses) {
                                     jump(t, rel.verses.first(), actions);
                                 }
                             }
@@ -213,7 +223,7 @@ impl RelatedPanel {
                         ui.add_space(4.0);
                         ui.label(egui::RichText::new(ATTRIBUTION).color(p.ink_3).font(theme::ui_font(11.0)));
                     }
-                    similar_section(ui, t, p, width, similar, similar_list, actions);
+                    similar_section(ui, t, p, width, similar, similar_list, self.orig_used, actions);
                 });
             });
         } else if let Some(m) = message {
@@ -245,6 +255,7 @@ pub(crate) fn heading(ui: &mut Ui, p: &theme::Palette, title: &str) {
 }
 
 /// The "Similar" section: a heading, the verses (or how to build the module) and the model.
+#[allow(clippy::too_many_arguments)]
 fn similar_section(
     ui: &mut Ui,
     t: &Translation,
@@ -252,6 +263,7 @@ fn similar_section(
     width: f32,
     similar: &Option<Result<Loaded, String>>,
     list: &[Row],
+    orig_used: bool,
     actions: &mut Vec<Action>,
 ) {
     ui.add_space(12.0);
@@ -273,7 +285,8 @@ fn similar_section(
                 if v.number_end > v.number {
                     label += &format!("–{}", v.number_end);
                 }
-                if row(ui, t, p, width, label, format!("{:.2}", sv.score * 100.0), &[sv.verse]) {
+                let shared = shared_line(sv);
+                if row(ui, t, p, width, label, sv.tags.join(" · "), shared.as_deref(), &[sv.verse]) {
                     jump(t, Some(&sv.verse), actions);
                 }
             }
@@ -281,11 +294,32 @@ fn similar_section(
             for source in &s.sources {
                 note(ui, similar_cli::attribution(source));
             }
+            if orig_used {
+                note(ui, strongs_cli::ATTRIBUTION.to_string());
+            }
+            if let Some(m) = similar_cli::skipped_note(&s.skipped) {
+                note(ui, m);
+            }
         }
     }
 }
 
-/// One clickable verse row: the reference, `right` in the corner, the text below; true on a click.
+/// The muted line of a row's shared original words ("Hebrew" rows only, up to three): the lemma,
+/// or its transliteration where the lemma is Hebrew script, which the app's fonts can't show.
+fn shared_line(r: &Row) -> Option<String> {
+    let words: Vec<&str> = r
+        .shared
+        .iter()
+        .zip(&r.shared_translit)
+        .map(|(lemma, translit)| if lemma.contains(is_hebrew) { translit.as_str() } else { lemma.as_str() })
+        .filter(|w| !w.is_empty())
+        .collect();
+    (!words.is_empty()).then(|| words.join(" · "))
+}
+
+/// One clickable verse row: the reference, `right` in the corner, the text below and, when given,
+/// a muted line `muted` under it; true on a click.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn row(
     ui: &mut Ui,
     t: &Translation,
@@ -293,6 +327,7 @@ pub(crate) fn row(
     width: f32,
     label: String,
     right: String,
+    muted: Option<&str>,
     verses: &[u32],
 ) -> bool {
     let body: Vec<String> = verses.iter().filter_map(|&i| t.verse_view(i)).map(|v| v.plain_text()).collect();
@@ -312,7 +347,8 @@ pub(crate) fn row(
         overflow_character: Some('…'),
     };
     let galley = ui.painter().layout_job(job);
-    let h = 10.0 + 16.0 + 4.0 + galley.size().y + 10.0;
+    let extra = if muted.is_some() { 16.0 } else { 0.0 };
+    let h = 10.0 + 16.0 + 4.0 + galley.size().y + extra + 10.0;
     let (r, resp) = ui.allocate_exact_size(vec2(width, h), Sense::click());
     if let Some(fill) = widgets::hover_fill(ui, &resp, p, false) {
         ui.painter().rect_filled(r, 10.0, fill);
@@ -326,7 +362,12 @@ pub(crate) fn row(
         p.ink,
     );
     ui.painter().text(pos2(r.right() - 8.0, cy), Align2::RIGHT_CENTER, right, theme::ui_font(11.0), p.ink_3);
+    let below = galley.size().y;
     ui.painter().galley(pos2(r.left() + 8.0, r.top() + 30.0), galley, p.ink);
+    if let Some(m) = muted {
+        let at = pos2(r.left() + 8.0, r.top() + 30.0 + below + 10.0);
+        ui.painter().text(at, Align2::LEFT_CENTER, m, theme::ui_font(11.0), p.ink_3);
+    }
     resp.clicked()
 }
 
@@ -340,6 +381,23 @@ pub(crate) fn jump(t: &Translation, i: Option<&u32>, actions: &mut Vec<Action>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn row_of(shared: &[&str], translit: &[&str]) -> Row {
+        Row {
+            verse: 0,
+            score: 0.0,
+            tags: vec![],
+            shared: shared.iter().map(|s| s.to_string()).collect(),
+            shared_translit: translit.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn the_muted_line_shows_greek_as_written_and_hebrew_as_its_transliteration() {
+        let r = row_of(&["ἀγάπη", "אהב"], &["agapē", "ʼahav"]);
+        assert_eq!(shared_line(&r).as_deref(), Some("ἀγάπη · ʼahav"));
+        assert_eq!(shared_line(&row_of(&[], &[])), None);
+    }
     use bible_core::ChapterIdx;
     use bible_core::books::BookId;
     use bible_core::model::{TranslationBuilder, TranslationMeta};

@@ -172,7 +172,9 @@ verse's right-click menu), so they work with nothing to import:
 |---|---|---|---|
 | Cross-references | Related verses; `bible-rs related` | [OpenBible.info](https://www.openbible.info/labs/cross-references/), CC BY 4.0 | `bible-rs xrefs import <zip>` |
 | Strong's words and lexicon | Original words; `bible-rs strong` | [STEPBible-Data](https://github.com/STEPBible/STEPBible-Data) © Tyndale House Cambridge / STEPBible.org, CC BY 4.0 | `bible-rs strong import <dir>` |
-| Similar verses | "Similar", under the related verses | Computed from KR38 with an Apache-2.0 sentence model | `bible-rs similar export`, `scripts/similar-verses.py`, `bible-rs similar import` |
+| Similar verses (English) | "Similar", under the related verses | Computed from the public-domain WEB with the Apache-2.0 model mixedbread-ai/mxbai-embed-large-v1 | `bible-rs similar export`, `scripts/similar-verses.py`, `bible-rs similar import` |
+| Similar verses (Finnish) | "Similar", under the related verses | Computed from KR38 with an Apache-2.0 sentence model | the same |
+| Similar verses (original words) | "Similar": verses sharing rare Hebrew or Greek words | Computed in the app from the Strong's data above; no extra pack | `bible-rs strong import <dir>` |
 
 A module in your data folder takes the built-in pack's place: cross-references, Strong's data and
 similar verses whenever the file can be read. Versions, checksums and credits are in

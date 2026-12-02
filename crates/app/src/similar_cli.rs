@@ -115,6 +115,11 @@ pub fn load(data_dir: &Path) -> Option<Result<Loaded>> {
     (!loaded.sources.is_empty()).then_some(Ok(loaded))
 }
 
+/// The note naming the modules that could not be read, for the panel and `bible-rs related`.
+pub fn skipped_note(skipped: &[String]) -> Option<String> {
+    (!skipped.is_empty()).then(|| format!("Couldn't read: {}", skipped.join(", ")))
+}
+
 /// The footnote under the list: "Similar: <model> on <translation>".
 pub fn attribution(s: &Similar) -> String {
     format!("Similar: {} on {}", s.model, s.translation)
@@ -147,7 +152,70 @@ impl Loaded {
     }
 }
 
-/// The "Similar" part of `bible-rs related`: verses near `v` in meaning, those in `shown` left out.
+/// The "Similar" part of `bible-rs related`, as printed: a header naming each source (and the
+/// STEPBible data when the original words took part), then a row per verse near `v` in meaning,
+/// those in `shown` left out: its tags (the sources that ranked it), then the text, and for a row
+/// the original words ranked, a line with the words it shares with `v`.
+pub fn similar_text(
+    data_dir: &Path,
+    t: &Translation,
+    v: VerseRef,
+    shown: &[u32],
+    limit: usize,
+    text: impl Fn(&[u32]) -> String,
+) -> Result<String> {
+    let Some(loaded) = load(data_dir) else { return Ok(format!("\n{HOW_TO_BUILD}\n")) };
+    let loaded = loaded.context("reading the similar verses")?;
+    let orig = crate::strongs_cli::Shared::default().original(data_dir);
+    let original = orig.as_ref().map(|(strongs, index)| Original { strongs, index });
+    let list = loaded.list(t, v, shown, &bundled_abbrev, original);
+    let mut credits: Vec<String> = loaded.sources.iter().map(attribution).collect();
+    if orig.is_some() {
+        credits.push(crate::strongs_cli::ATTRIBUTION.to_string());
+    }
+    Ok(list_text(t, v, &list, &credits, &loaded.skipped, limit, text))
+}
+
+/// The header and rows of [`similar_text`], once the list is fused.
+fn list_text(
+    t: &Translation,
+    v: VerseRef,
+    list: &[Row],
+    credits: &[String],
+    skipped: &[String],
+    limit: usize,
+    text: impl Fn(&[u32]) -> String,
+) -> String {
+    let at = ref_label(&t.meta, v);
+    let mut out = format!("\n{} similar to {at} ({}) · {}\n", list.len(), t.meta.abbrev, credits.join(" · "));
+    if let Some(note) = skipped_note(skipped) {
+        out += &format!("{note}\n");
+    }
+    for row in list.iter().take(limit) {
+        let Some(view) = t.verse_view(row.verse) else { continue };
+        let at = ref_label(&t.meta, view.reference());
+        out += &format!("{at:<22} {:<22} {}\n", row.tags.join(" · "), text(&[row.verse]));
+        if !row.shared.is_empty() {
+            out += &format!("{:<22} shared words: {}\n", "", shared_words(row));
+        }
+    }
+    out
+}
+
+/// The words a row shares with the verse, each as the lemma with its transliteration in
+/// parentheses when it has one (a terminal can show the lemma, as the panel's fonts can't).
+fn shared_words(row: &Row) -> String {
+    let translit = row.shared_translit.iter().map(String::as_str).chain(std::iter::repeat(""));
+    let words: Vec<String> = row
+        .shared
+        .iter()
+        .zip(translit)
+        .map(|(lemma, t)| if t.is_empty() { lemma.clone() } else { format!("{lemma} ({t})") })
+        .collect();
+    words.join(" · ")
+}
+
+/// Prints [`similar_text`].
 pub fn print_similar(
     data_dir: &Path,
     t: &Translation,
@@ -156,20 +224,7 @@ pub fn print_similar(
     limit: usize,
     text: impl Fn(&[u32]) -> String,
 ) -> Result<()> {
-    let Some(loaded) = load(data_dir) else {
-        println!("\n{HOW_TO_BUILD}");
-        return Ok(());
-    };
-    let loaded = loaded.context("reading the similar verses")?;
-    let list = loaded.list(t, v, shown, &bundled_abbrev, None);
-    let at = ref_label(&t.meta, v);
-    let sources: Vec<String> = loaded.sources.iter().map(attribution).collect();
-    println!("\n{} similar to {at} ({}) · {}", list.len(), t.meta.abbrev, sources.join(" · "));
-    for row in list.iter().take(limit) {
-        let Some(view) = t.verse_view(row.verse) else { continue };
-        let at = ref_label(&t.meta, view.reference());
-        println!("{at:<22} {:>5.2}  {}", row.score * 100.0, text(&[row.verse]));
-    }
+    print!("{}", similar_text(data_dir, t, v, shown, limit, text)?);
     Ok(())
 }
 
@@ -289,6 +344,53 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
     use bible_core::model::{MarkKind, TranslationBuilder, TranslationMeta};
+
+    /// A one-verse translation with a verse to list.
+    fn genesis_1_1() -> Translation {
+        let mut b = TranslationBuilder::new(TranslationMeta { id: "kjv".into(), ..Default::default() });
+        b.begin_book(BookId::GENESIS);
+        b.begin_chapter(1);
+        b.begin_verse(1, 1);
+        b.text("In the beginning.");
+        b.finish()
+    }
+
+    fn row_with(shared: &[&str], translit: &[&str]) -> Row {
+        Row {
+            verse: 0,
+            score: 1.0,
+            tags: vec!["WEB".into()],
+            shared: shared.iter().map(|s| s.to_string()).collect(),
+            shared_translit: translit.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+
+    fn listed(skipped: &[String], rows: &[Row]) -> String {
+        let t = genesis_1_1();
+        let v = t.verse_view(0).unwrap().reference();
+        list_text(&t, v, rows, &["Similar: m on kjv".to_string()], skipped, 10, |_| "text".into())
+    }
+
+    #[test]
+    fn related_prints_each_shared_word_with_its_transliteration() {
+        let out = listed(&[], &[row_with(&["אהב", "λόγος", "x"], &["ʼahav", "logos", ""])]);
+        assert!(out.contains("shared words: אהב (ʼahav) · λόγος (logos) · x\n"), "{out}");
+    }
+
+    #[test]
+    fn skipped_modules_are_named_in_the_note() {
+        assert_eq!(skipped_note(&[]), None);
+        let two = ["asv.similar.zst".to_string(), "x.similar.zst".to_string()];
+        assert_eq!(skipped_note(&two).as_deref(), Some("Couldn't read: asv.similar.zst, x.similar.zst"));
+    }
+
+    #[test]
+    fn related_names_the_modules_it_could_not_read() {
+        let two = ["asv.similar.zst".to_string(), "x.similar.zst".to_string()];
+        let out = listed(&two, &[row_with(&[], &[])]);
+        assert!(out.contains("Couldn't read: asv.similar.zst, x.similar.zst\n"), "{out}");
+        assert!(!listed(&[], &[row_with(&[], &[])]).contains("Couldn't read"));
+    }
 
     /// A translation of psalm openings: (psalm, title kept as a mark, text of verse 1).
     fn psalms(id: &str, openings: &[(u32, Option<&str>, &str)]) -> Translation {

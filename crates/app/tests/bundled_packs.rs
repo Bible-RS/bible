@@ -253,3 +253,108 @@ fn the_bundled_sources_fuse_into_one_tagged_list_in_any_display_text() {
     assert_eq!(refs(&kjv_like, &a), refs(&kjv, &b));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// `bible-rs related` prints each row's tags and the words shared with the verse, no score, and
+/// credits every source plus the STEPBible data.
+#[test]
+fn the_cli_prints_tags_and_shared_words_instead_of_the_score() {
+    let dir = data_dir("cli-tags");
+    let kjv = bundled("kjv");
+    let john_3_16 = VerseRef::new(JOHN, 3, 16);
+    let text = |verses: &[u32]| -> String {
+        verses.iter().filter_map(|&i| kjv.verse_view(i)).map(|v| v.plain_text()).collect::<Vec<_>>().join(" ")
+    };
+    let out = similar_cli::similar_text(&dir, &kjv, john_3_16, &[], 20, text).unwrap();
+    let mut lines = out.lines().filter(|l| !l.is_empty());
+    let header = lines.next().unwrap();
+    for credit in [
+        "Similar: mixedbread-ai/mxbai-embed-large-v1",
+        "Similar: sentence-transformers/paraphrase-multilingual-mpnet-base-v2",
+        strongs_cli::ATTRIBUTION,
+    ] {
+        assert!(header.contains(credit), "{credit}: {header}");
+    }
+    let rows: Vec<&str> = lines.collect();
+    assert!(rows.iter().any(|l| l.contains("WEB") || l.contains("KR38") || l.contains("Greek")), "{out}");
+    // No cosine/fusion score column: the second column is the tags, then text.
+    assert!(
+        rows.iter().all(|l| !l.split_whitespace().nth(2).is_some_and(|w| w.parse::<f32>().is_ok())),
+        "{out}"
+    );
+    let first = rows[0];
+    assert!(!first.contains("0."), "{first}");
+    // A row the original words ranked has an indented line of shared words under it.
+    let at = rows.iter().position(|l| l.contains("Greek")).expect("a Greek-tagged row");
+    assert!(rows[at + 1].starts_with(&format!("{:<23}shared words: ", "")), "{}", rows[at + 1]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Original Words and Similar share one decode of the Strong's data and one index.
+#[test]
+fn the_strongs_data_is_read_once_for_both_panels() {
+    let dir = data_dir("shared-strongs");
+    let mut shared = strongs_cli::Shared::default();
+    assert!(matches!(shared.strongs(&dir), Some(Ok(_))));
+    let (a, i1) = shared.original(&dir).unwrap();
+    let (b, i2) = shared.original(&dir).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&a, &b) && std::sync::Arc::ptr_eq(&i1, &i2));
+    assert_eq!(shared.loads(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Strong's data imported while the app runs is read when a panel opens again.
+#[test]
+fn a_panel_opened_again_reads_strongs_data_imported_since() {
+    let dir = data_dir("strongs-again");
+    let mut shared = strongs_cli::Shared::default();
+    assert!(matches!(shared.strongs(&dir), Some(Ok(s)) if s.word_count() > 0));
+    shared.look_again();
+    assert_eq!(shared.loads(), 1, "nothing new: the data is kept");
+
+    let mut builder = Builder::default();
+    builder.lexicon("G0025\tG0025 =\tG0025\tἀγαπάω\tagapaō\tG:V\tmy own gloss\tto love\n");
+    store(&strongs_cli::path(&dir), &builder.finish().encode().unwrap());
+    shared.look_again();
+    assert!(matches!(shared.strongs(&dir), Some(Ok(s)) if s.word_count() == 0), "the imported data");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Timing of the Related panel's Similar part with the bundled packs; run it in a release build:
+/// `cargo test --release -p bible-rs --test bundled_packs related_timing -- --ignored --nocapture`.
+/// The first open (sources, Strong's data, index, list) should take ≤ 0.5 s, each further verse
+/// ≤ 20 ms. Printed, never asserted: it flakes under load.
+#[test]
+#[ignore = "timing, for release builds"]
+fn related_timing() {
+    use std::time::Instant;
+    let dir = data_dir("timing");
+    let kjv = bundled("kjv");
+    let abbrev = similar_cli::bundled_abbrev;
+    let start = Instant::now();
+    let loaded = similar_cli::load(&dir).unwrap().unwrap();
+    let sources = start.elapsed();
+    let mut shared = strongs_cli::Shared::default();
+    let at = Instant::now();
+    assert!(matches!(shared.strongs(&dir), Some(Ok(_))));
+    let strongs_load = at.elapsed();
+    let (strongs, index) = shared.original(&dir).unwrap();
+    println!(
+        "sources: {sources:?}, Strong's load: {strongs_load:?}, + index: {:?}",
+        at.elapsed() - strongs_load
+    );
+    let orig = bible_core::similar_panel::Original { strongs: &strongs, index: &index };
+    let first = loaded.list(&kjv, VerseRef::new(JOHN, 3, 16), &[], &abbrev, Some(orig));
+    println!("first open: {:?} ({} rows)", start.elapsed(), first.len());
+    let verses =
+        [(JOHN, 1, 1), (BookId(18), 23, 1), (BookId(0), 1, 1), (BookId(44), 8, 28), (BookId(39), 5, 3)];
+    let mut worst = std::time::Duration::ZERO;
+    for (book, chapter, verse) in verses {
+        let at = Instant::now();
+        let rows = loaded.list(&kjv, VerseRef::new(book, chapter, verse), &[], &abbrev, Some(orig));
+        let took = at.elapsed();
+        worst = worst.max(took);
+        println!("{book:?} {chapter}:{verse}: {took:?} ({} rows)", rows.len());
+    }
+    println!("worst further verse: {worst:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

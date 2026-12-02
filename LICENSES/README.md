@@ -75,7 +75,7 @@ notice is [`objects/LICENSE`](../objects/LICENSE) and the legal code is
 
 ## Data packs (desktop app)
 
-The desktop app carries three data files in `data/packs/`. A module of the same kind in the user's
+The desktop app carries four data files in `data/packs/`. A module of the same kind in the user's
 data folder (made by `bible-rs … import`) takes the bundled one's place. The iOS and web builds
 carry none of them.
 
@@ -83,6 +83,7 @@ carry none of them.
 |---|---|---|---|
 | `openbible.xrefs.zst` | Cross-references | CC BY 4.0 | SHA-256 of the downloaded zip |
 | `stepbible.strongs.zst` | Original-language words and lexicon | CC BY 4.0 | STEPBible-Data commit `5de0a47f` |
+| `web.similar.zst` | WEB's similar verses | computed from public-domain text with an Apache-2.0 model | model revision `b33106f5` |
 | `kr38.similar.zst` | KR38's similar verses | computed from public-domain text with an Apache-2.0 model | model revision `4328cf26` |
 
 The first two are rebuilt by `cargo run -p xtask -- build-data` from sources pinned in
@@ -117,6 +118,16 @@ bundled data with the user's own download.
 
 The tests of `crates/core/src/strongs.rs` and `crates/app/src/strongs_cli.rs` contain a few rows
 of that data, cut down and with shortened definitions, under the same licence.
+
+### WEB similar verses
+
+* Model: [`mixedbread-ai/mxbai-embed-large-v1`](https://huggingface.co/mixedbread-ai/mxbai-embed-large-v1),
+  Apache-2.0, revision `b33106f585b9ce46904ad7443a3b52b7a63e231c` (pinned in
+  `scripts/similar-verses.py`; the pack records it and the app shows it under the list).
+* Input: the bundled World English Bible (public domain). The pack holds verse pairs and scores;
+  no model weights or code are shipped.
+* The third Similar source, shared Hebrew and Greek words, is computed in the app from the
+  STEPBible data above (CC BY 4.0, credited under the list); it needs no pack of its own.
 
 ### KR38 similar verses
 
