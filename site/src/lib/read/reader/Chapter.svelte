@@ -25,7 +25,7 @@
 		quiet: boolean;
 		redLetters: boolean;
 		justify: boolean;
-		/** The chapter in the address: its verses are the targets of #v16 links. */
+		/** The chapter in the address: its verses are the targets of #v16 links, and its head is the page's h1. */
 		anchors: boolean;
 		/** Under the text (a live translation's credit line). */
 		footer?: Snippet;
@@ -82,6 +82,10 @@
 	const book = $derived(content?.bookName ?? label.replace(/ \d+$/, ''));
 	const number = $derived(content?.chapter ?? Number(label.match(/\d+$/)?.[0] ?? 1));
 	const psalm = $derived(content ? content.book === PSALMS : label.startsWith('Psalm '));
+	/** "John 3", "Psalm 23", as chapterLabel names it. */
+	const name = $derived(`${psalm ? 'Psalm' : book} ${number}`);
+	/** One h1 a page, like its title and address: the chapter they name. The chapters around it are h2s. */
+	const heading = $derived(anchors ? 'h1' : 'h2');
 
 	function kind(b: Block): string {
 		const k = b.kind;
@@ -120,24 +124,26 @@
 			>{:else}{#each w.pieces as p, k (k)}{@render piece(p)}{/each}{/if}{/each}{/snippet}
 
 <section class="chapter" class:justify data-chapter={index} class:message={!!message}>
+	<!-- Each head is a heading naming the chapter ("James 2", "Psalm 5"); labels set it in capitals. -->
 	{#if quiet}
 		<header class="head quiet">
-			<p class="label">{psalm ? 'PSALM' : book.toUpperCase()} {number} · {abbrev}</p>
+			<svelte:element this={heading} class="label">{name} <span class="abbrev">· {abbrev}</span></svelte:element>
 		</header>
 	{:else if psalm}
 		<header class="head psalm">
-			<p class="label">PSALM {number}</p>
+			<svelte:element this={heading} class="label">{name}</svelte:element>
 		</header>
 	{:else if number === 1}
 		<header class="head">
-			<h1 class="display">{book}</h1>
+			<svelte:element this={heading} class="display">{book}<span class="unseen">{' 1'}</span></svelte:element>
 			{#if content?.bookTitle}<p class="subtitle">{content.bookTitle}</p>{/if}
 			<p class="label chapter-label">CHAPTER 1</p>
 		</header>
 	{:else}
 		<header class="head">
-			<p class="label">{book.toUpperCase()}</p>
-			<h2 class="display numeral">{number}</h2>
+			<svelte:element this={heading}
+				><span class="label">{book}</span> <span class="display numeral">{number}</span></svelte:element
+			>
 		</header>
 	{/if}
 	{#if message}
@@ -225,11 +231,32 @@
 		font-size: round(calc(11 * var(--u)), 1px);
 		line-height: calc(16 * var(--u));
 		letter-spacing: 0.12em;
+		text-transform: uppercase;
 		color: var(--accent);
 	}
 
 	.quiet .label {
 		color: var(--ink-3);
+	}
+
+	.abbrev {
+		text-transform: none;
+	}
+
+	/* A chapter's book over its number, both in its one heading. */
+	span.label,
+	span.display {
+		display: block;
+	}
+
+	/* Read and indexed, not shown: "CHAPTER 1" under the book's name says it. */
+	.unseen {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
 	}
 
 	.display {
