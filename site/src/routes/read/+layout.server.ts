@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { bookOf, chapterFromPath, chapterPath } from '#lib/read/books.js';
 import { chapterLabel, core, DEFAULT_CHAPTER, DEFAULT_TRANSLATION } from '#lib/read/core.js';
-import { chapterTitle, clip, crumbs, readerMeta } from '#lib/read/seo/meta.js';
+import { chapterDescription, chapterTitle, crumbs, readerMeta } from '#lib/read/seo/meta.js';
 import { contentOptions, defaultTypography } from '#lib/read/settings.js';
 import type { LayoutServerLoad } from './$types';
 
@@ -26,10 +26,6 @@ export const load: LayoutServerLoad = async ({ params }) => {
 	const info = translations.find((t) => t.id === translation)!;
 	const book = bookOf(c.books, chapter);
 	const n = chapter - book.firstChapter + 1;
-	const text = content.blocks
-		.filter((b) => b.kind.type === 'prose' || b.kind.type === 'poetry')
-		.flatMap((b) => b.runs.filter((r) => !r.number).map((r) => r.text))
-		.join('');
 	return {
 		translations,
 		sections: c.sections,
@@ -41,7 +37,7 @@ export const load: LayoutServerLoad = async ({ params }) => {
 		label: chapterLabel(chapter),
 		short: `${book.abbrev} ${n}`,
 		title: chapterTitle(chapterLabel(chapter), info.abbrev),
-		description: clip(text, 155),
+		description: chapterDescription(chapterLabel(chapter), info.abbrev, c.verses(translation, chapter)),
 		crumbs: crumbs(info, book, n),
 		...(params.book ? {} : readerMeta(translations))
 	};
