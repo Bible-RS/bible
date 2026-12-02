@@ -26,6 +26,9 @@ fn a_link_centres_its_passage_on_a_cold_and_a_warm_open() {
     std::fs::create_dir_all(&dir).unwrap();
     let mut init = initialize(dir.clone(), Arc::new(|| {})).expect("loading data");
     init.settings.onboarded = true;
+    // Centring may scroll into the chapter before, which only continuous scrolling does; read by
+    // chapter, a passage near the start stays below it (checked at the end).
+    init.settings.scrolling = bible_rs::reader::Scrolling::Continuous;
     init.settings.chapter = ChapterIdx::new(FIRST_CORINTHIANS, 13).unwrap().0;
     let startup =
         Startup { t0: Instant::now(), probe: false, init: Duration::ZERO, first_ui: None, frames: 0 };
@@ -68,6 +71,16 @@ fn a_link_centres_its_passage_on_a_cold_and_a_warm_open() {
     harness.run_steps(6);
     let r = |n| VerseRef::new(ROMANS, 8, n);
     assert_eq!(harness.state().reader.selection, Some((r(38), r(39))));
+
+    // Read by chapter, a passage at a chapter's start can't be centred: it shows whole, below the
+    // toolbar, and nothing of the chapter before shows above it.
+    harness.state_mut().settings.scrolling = bible_rs::reader::Scrolling::Chapter;
+    assert!(deep_link::open("bible://1co.13.4-7"));
+    harness.run_steps(6);
+    assert_eq!(harness.state().reader.selection, Some((v(4), v(7))));
+    assert_eq!(harness.state().reader.anchor.chapter, ChapterIdx::new(FIRST_CORINTHIANS, 13).unwrap());
+    let sel = harness.state().reader.selection_rect.expect("the selection is on screen");
+    assert!(sel.top() > TOOLBAR && sel.bottom() < HEIGHT, "by chapter: selection {sel:?}");
     let _ = std::fs::remove_dir_all(dir);
 }
 

@@ -108,6 +108,8 @@ pub enum Action {
     CycleTheme,
     ToggleMode,
     ToggleRedLetters,
+    /// Read by chapter, or scroll on through the whole Bible.
+    ToggleScrolling,
     Export(ExportKind),
     ImportStudy,
     ImportTranslation,

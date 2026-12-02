@@ -170,7 +170,7 @@ pub const GROUPS: [&str; 3] = ["Navigate", "Verses", "View"];
 /// the same Ctrl key there, so ⌃⌘F would be Search's Ctrl+F.
 const FOCUS: Chord = if cfg!(target_os = "macos") { Chord::ctrl_cmd(Key::F) } else { Chord::new(Key::F11) };
 
-pub const ALL: [Shortcut; 18] = [
+pub const ALL: [Shortcut; 19] = [
     bindable("jump", "Navigate", "Jump to a reference", Chord::cmd(Key::K)),
     fixed("chapter", "Navigate", "Previous / next chapter", &["←", "→"]),
     fixed("history", "Navigate", "Back / forward", &["⌘", "[", "⌘", "]"]),
@@ -187,6 +187,7 @@ pub const ALL: [Shortcut; 18] = [
     fixed("size", "View", "Text size", &["⌘", "+", "⌘", "−"]),
     bindable("mode", "View", "Paragraphs / verse per line", Chord::cmd(Key::L)),
     bindable("red", "View", "Red letters", Chord::cmd(Key::R)),
+    bindable("scrolling", "View", "By chapter / continuous", Chord::cmd(Key::U)),
     bindable("theme", "View", "Theme", Chord::shift_cmd(Key::L)),
     bindable("focus", "View", "Focus mode", FOCUS),
 ];
@@ -204,6 +205,7 @@ pub fn action(id: &str) -> Option<Action> {
         "parallel" => Action::ToggleParallel,
         "mode" => Action::ToggleMode,
         "red" => Action::ToggleRedLetters,
+        "scrolling" => Action::ToggleScrolling,
         "theme" => Action::CycleTheme,
         "focus" => Action::ToggleFocus,
         _ => return None,
@@ -224,6 +226,18 @@ pub fn keycaps(s: &Shortcut, overrides: &BTreeMap<String, String>) -> Vec<String
         Some(_) => chord(s, overrides).map(|c| c.keycaps()).unwrap_or_default(),
         None => shown_caps(s.fixed),
     }
+}
+
+/// The keycaps of the changeable row `id` as shown, with the reader's own chord.
+pub fn keycaps_of(id: &str, overrides: &BTreeMap<String, String>) -> Vec<String> {
+    ALL.iter().find(|s| s.id == id).map(|s| keycaps(s, overrides)).unwrap_or_default()
+}
+
+/// `text` with the chord of the changeable row `id` after it ("Read by chapter (⌘U)"), or alone
+/// when the row has none.
+pub fn with_chord(text: &str, id: &str, overrides: &BTreeMap<String, String>) -> String {
+    let caps = keycaps_of(id, overrides);
+    if caps.is_empty() { text.to_string() } else { format!("{text} ({})", caps_label(&caps)) }
 }
 
 /// Keycaps joined into one label ("⇧⌘P"; "Ctrl+Shift+P" away from macOS).
@@ -321,6 +335,25 @@ pub fn bindings(overrides: &BTreeMap<String, String>) -> Vec<(Chord, Action)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_label_names_the_readers_own_chord() {
+        let mut overrides = BTreeMap::new();
+        let default = caps_label(&Chord::cmd(Key::U).keycaps());
+        assert_eq!(
+            with_chord("Read by chapter", "scrolling", &overrides),
+            format!("Read by chapter ({default})")
+        );
+        overrides.insert("scrolling".to_string(), "cmd+J".to_string());
+        let own = caps_label(&Chord::cmd(Key::J).keycaps());
+        assert_eq!(
+            with_chord("Read by chapter", "scrolling", &overrides),
+            format!("Read by chapter ({own})")
+        );
+        // Unbound: no chord to name.
+        overrides.insert("scrolling".to_string(), String::new());
+        assert_eq!(with_chord("Read by chapter", "scrolling", &overrides), "Read by chapter");
+    }
 
     #[test]
     fn chords_round_trip_and_read_as_keycaps() {

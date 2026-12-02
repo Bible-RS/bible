@@ -1692,6 +1692,30 @@ fn reading(ui: &mut Ui, library: &Library, settings: &mut Settings, actions: &mu
     typo.red_letters = red;
     ui.add_space(24.0);
 
+    group_title(ui, p, "Scrolling");
+    rows_card(ui, p, &[48.0], |ui, _, r| {
+        let right = pos2(r.right() - 16.0, r.center().y);
+        let hint = crate::keymap::with_chord(
+            "By chapter stops at each chapter's end",
+            "scrolling",
+            &settings.shortcuts,
+        );
+        row_label(ui, p, r, "Read", Some(&hint));
+        let selected = usize::from(settings.scrolling == crate::reader::Scrolling::Continuous);
+        if let Some(k) = widgets::segmented_fit(
+            ui,
+            p,
+            right,
+            ui.scope_id().with("scrolling"),
+            &["By chapter", "Continuous"],
+            selected,
+        ) {
+            settings.scrolling =
+                if k == 0 { crate::reader::Scrolling::Chapter } else { crate::reader::Scrolling::Continuous };
+        }
+    });
+    ui.add_space(24.0);
+
     // Footer: the fonts' licence, and a reset.
     let (r, _) = ui.allocate_exact_size(vec2(width, 32.0), Sense::hover());
     ui.painter().text(
@@ -2159,6 +2183,11 @@ pub fn quick_text_settings(ui: &mut Ui, settings: &mut Settings, actions: &mut V
     let mut red = settings.typo.red_letters;
     if ui.checkbox(&mut red, crate::keymap::shown("Red letters (⌘R)").as_ref()).changed() {
         actions.push(Action::ToggleRedLetters);
+    }
+    let mut by_chapter = settings.scrolling == crate::reader::Scrolling::Chapter;
+    let label = crate::keymap::with_chord("Read by chapter", "scrolling", &settings.shortcuts);
+    if ui.checkbox(&mut by_chapter, label).changed() {
+        actions.push(Action::ToggleScrolling);
     }
     ui.checkbox(&mut settings.typo.justify, "Justify paragraphs");
     ui.separator();
