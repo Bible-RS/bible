@@ -1,5 +1,5 @@
 //! The verse menu (frame 08a): right-click a verse for the highlight swatches (1–6, 0 clears),
-//! note, bookmark, copy, share, compare and parallel.
+//! note, bookmark, copy, share, compare, parallel, related verses and original words.
 
 use bible_core::VerseRef;
 use bible_core::study::{HighlightColor, StudyStore};
@@ -66,6 +66,8 @@ impl VerseMenu {
             Line::Separator,
             item(icons::compare, "Compare Translations", "C", Some(Action::Compare)),
             item(icons::columns, "Open in Parallel", "⇧⌘P", Some(Action::ToggleParallel)),
+            item(icons::link, "Related Verses", "", Some(Action::RelatedVerses)),
+            item(icons::book, "Original Words", "", Some(Action::OriginalWords)),
             Line::Separator,
             item(icons::text_cursor, "Select Verse Range", "⇧-click", None),
         ]

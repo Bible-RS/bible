@@ -3,7 +3,10 @@
 //! Downloads the public-domain USFM sources pinned below from eBible.org (into `.sources/`),
 //! verifies their SHA-256, converts them with the same USFM importer users get, and writes
 //! `data/translations/<id>.bbl`. Set `XTASK_ACCEPT_UPDATED_SOURCES=1` to accept a newer upstream
-//! file (its new hash is printed so the pin can be updated).
+//! file (its new hash is printed so the pin can be updated). The sources of the data packs in
+//! `packs.rs` (ids `xrefs` and `strongs`, written to `data/packs/`) are pinned the same way.
+
+mod packs;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -212,10 +215,16 @@ fn main() -> Result<()> {
             for s in selected(&args[1..]) {
                 fetch(&root, s)?;
             }
+            for p in packs::selected(&args[1..]) {
+                packs::fetch(&root, p)?;
+            }
             Ok(())
         }
         _ => {
-            eprintln!("usage: cargo run -p xtask -- build-data [ids…] | fetch [ids…]");
+            eprintln!(
+                "usage: cargo run -p xtask -- build-data [ids…] | fetch [ids…]\n\
+                 ids: translations (kjv web bsb asv ylt dby wbs), data packs (xrefs strongs)"
+            );
             std::process::exit(2)
         }
     }
@@ -226,27 +235,31 @@ fn selected(ids: &[String]) -> Vec<&'static Source> {
 }
 
 fn fetch(root: &Path, s: &Source) -> Result<PathBuf> {
+    let url = format!("https://ebible.org/Scriptures/{}_usfm.zip", s.ebible_id);
+    download(root, &format!("{}_usfm.zip", s.ebible_id), &url, s.sha256, s.ebible_id)
+}
+
+/// `.sources/<file_name>`, downloaded from `url` unless already there, and checked against its pin.
+fn download(root: &Path, file_name: &str, url: &str, sha256: &str, what: &str) -> Result<PathBuf> {
     let dir = root.join(".sources");
     std::fs::create_dir_all(&dir)?;
-    let file = dir.join(format!("{}_usfm.zip", s.ebible_id));
+    let file = dir.join(file_name);
     if !file.exists() {
-        let url = format!("https://ebible.org/Scriptures/{}_usfm.zip", s.ebible_id);
         eprintln!("downloading {url}");
-        let status = Command::new("curl").args(["-fsSL", "-o"]).arg(&file).arg(&url).status()?;
+        let status = Command::new("curl").args(["-fsSL", "-o"]).arg(&file).arg(url).status()?;
         if !status.success() {
             bail!("download failed: {url}");
         }
     }
     let digest = hex(&Sha256::digest(std::fs::read(&file)?));
-    if digest != s.sha256 {
+    if digest != sha256 {
         if std::env::var_os("XTASK_ACCEPT_UPDATED_SOURCES").is_some() {
-            eprintln!("warning: {} changed upstream; new sha256 = {digest}", s.ebible_id);
+            eprintln!("warning: {what} changed upstream; new sha256 = {digest}");
         } else {
             bail!(
-                "{} sha256 mismatch: expected {}, got {digest}. The upstream file changed; review it, then \
-                 update the pin (or set XTASK_ACCEPT_UPDATED_SOURCES=1).",
-                file.display(),
-                s.sha256
+                "{} sha256 mismatch: expected {sha256}, got {digest}. The upstream file changed; review it, \
+                 then update the pin (or set XTASK_ACCEPT_UPDATED_SOURCES=1).",
+                file.display()
             );
         }
     }
@@ -301,6 +314,9 @@ fn build_data(root: &Path, ids: &[String]) -> Result<()> {
         for w in warnings.iter().take(5) {
             println!("      {w}");
         }
+    }
+    for p in packs::selected(ids) {
+        packs::build(root, p)?;
     }
     Ok(())
 }

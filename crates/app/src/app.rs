@@ -309,6 +309,8 @@ pub struct BibleApp {
     motion_step: f64,
     palette: Option<CommandPalette>,
     pub panel: Option<VersePanel>,
+    pub related: crate::related_panel::RelatedPanel,
+    pub originals: crate::strongs_panel::StrongsPanel,
     settings_ui: Option<SettingsUi>,
     shortcuts_open: bool,
     shortcuts_overlay: crate::shortcuts_overlay::ShortcutsOverlay,
@@ -450,6 +452,8 @@ impl BibleApp {
             motion_step: 1.5 / 60.0,
             palette: None,
             panel: None,
+            related: Default::default(),
+            originals: Default::default(),
             settings_ui: None,
             shortcuts_open: false,
             shortcuts_overlay: Default::default(),
@@ -946,11 +950,27 @@ impl BibleApp {
                 if self.columns().len() > 1 {
                     // Beside parallel columns: the Compare inspector (frame 07).
                     self.panel = Some(VersePanel::new(v));
+                    self.related.close();
+                    self.originals.close();
                 } else {
                     self.compare = Some(crate::compare_popover::ComparePopover::new(v));
                 }
                 let ids: Vec<String> = self.library.entries().iter().map(|e| e.meta.id.clone()).collect();
                 self.library.warm(&ids);
+            }
+            Action::RelatedVerses => {
+                let v = self.selection_or_location()[0];
+                self.reader.set_selection(Some(v));
+                self.panel = None;
+                self.originals.close();
+                self.related.open(v);
+            }
+            Action::OriginalWords => {
+                let v = self.selection_or_location()[0];
+                self.reader.set_selection(Some(v));
+                self.panel = None;
+                self.related.close();
+                self.originals.open(v);
             }
             Action::SearchStep(d) => self.sidebar.step_result(d),
             Action::ClearSearch => {
@@ -964,6 +984,8 @@ impl BibleApp {
                     self.reader.selection = None;
                 } else {
                     self.panel = None;
+                    self.related.close();
+                    self.originals.close();
                 }
             }
             Action::SelectNext => {
@@ -2747,8 +2769,13 @@ impl eframe::App for BibleApp {
                 return;
             }
             // The reader runs the full height, beside the inspector when one is open; the
-            // toolbar floats over the top of both.
-            let inspector = if self.panel.is_some() { crate::panel::INSPECTOR_WIDTH } else { 0.0 };
+            // toolbar floats over the top of both. Where the window is too narrow for both beside
+            // the sidebar, the inspector takes the area and the reader yields.
+            let inspector = if self.panel.is_some() || self.related.is_open() || self.originals.is_open() {
+                crate::panel::INSPECTOR_WIDTH.min(full.width())
+            } else {
+                0.0
+            };
             let reader_rect =
                 egui::Rect::from_min_max(full.min, egui::pos2(full.right() - inspector, full.bottom()));
             let cols = self.columns();
@@ -2840,6 +2867,34 @@ impl eframe::App for BibleApp {
                 if panel.show(&mut child, &self.library, &self.settings, &cols, &mut actions) {
                     self.panel = None;
                 }
+            }
+            if self.related.is_open() {
+                let r = egui::Rect::from_min_max(
+                    egui::pos2(reader_rect.right(), full.top() + self.chrome.height),
+                    egui::pos2(
+                        full.right() - theme::metrics::SIDEBAR_INSET,
+                        full.bottom() - theme::metrics::SIDEBAR_INSET,
+                    ),
+                );
+                p.shadows.panel.paint(ui.painter(), r, theme::radius::LG);
+                ui.painter().rect_filled(r, theme::radius::LG, p.sidebar);
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
+                child.set_clip_rect(r);
+                self.related.show(&mut child, &self.library, &self.settings, &self.data_dir, &mut actions);
+            }
+            if self.originals.is_open() {
+                let r = egui::Rect::from_min_max(
+                    egui::pos2(reader_rect.right(), full.top() + self.chrome.height),
+                    egui::pos2(
+                        full.right() - theme::metrics::SIDEBAR_INSET,
+                        full.bottom() - theme::metrics::SIDEBAR_INSET,
+                    ),
+                );
+                p.shadows.panel.paint(ui.painter(), r, theme::radius::LG);
+                ui.painter().rect_filled(r, theme::radius::LG, p.sidebar);
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
+                child.set_clip_rect(r);
+                self.originals.show(&mut child, &self.library, &self.settings, &self.data_dir, &mut actions);
             }
             let material = ctx.animate_bool_with_time(
                 Id::unique("toolbar-material"),

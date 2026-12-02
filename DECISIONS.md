@@ -86,7 +86,7 @@ The pluggable provider interface (`Library` → bundled / imported / online entr
 `chapter(id, chapter)` without blocking) gives users two routes to licensed texts:
 
 1. **Import a file they own** — USFM (file/folder/zip), OSIS XML, Zefania XML, or a **SWORD
-   module** (zText/RawText, KJV/KJVA/NRSV/NRSVA versification, OSIS/ThML/GBF markup, and Sapphire-II-locked
+   module** (zText/RawText, KJV/KJVA/NRSV/NRSVA or German versification, OSIS/ThML/GBF markup, and Sapphire-II-locked
    modules with the user's unlock key — the cipher is verified against SWORD's own C++
    implementation). The converted `.bbl` lives only in the user's data folder.
 2. **Fetch from a publisher's API.** The NLT API (Tyndale) and the NET Bible API (bible.org)
@@ -631,6 +631,6 @@ prototype.
 - Highlights of part of a verse fall back to the whole verse in a translation that words it
   differently, and the iPhone app shows them whole-verse for now.
 - No footnotes or cross-references from the source texts (dropped at import).
-- SWORD modules in versifications other than KJV(A)/NRSV(A) (e.g. Vulgate, Synodal) aren't supported yet;
+- SWORD modules in versifications other than KJV(A)/NRSV(A) and German (e.g. Vulgate, Synodal) aren't supported yet;
   deuterocanonical books are skipped everywhere to keep the 66-book grid.
 - Search covers locally available text; online translations are searched via their own sites.

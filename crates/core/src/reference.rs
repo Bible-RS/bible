@@ -55,6 +55,24 @@ pub fn parse(input: &str) -> Option<Reference> {
     suggest(input, 1).into_iter().next()
 }
 
+/// `input` read with the book names a translation prints (`name`, such as "1. Moos." or "Joh."
+/// for a Finnish one), else as [`parse`] reads it, so a printed reference reads back.
+pub fn parse_named<'a>(input: &str, name: impl Fn(BookId) -> &'a str) -> Option<Reference> {
+    let squash = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let typed = squash(input);
+    // The longest name the input starts with, as a whole word.
+    let mut best: Option<(BookId, usize)> = None;
+    for book in BookId::all() {
+        let n = squash(name(book));
+        let Some(rest) = typed.strip_prefix(&n) else { continue };
+        let whole = rest.is_empty() || rest.starts_with(|c: char| c == ' ' || c.is_ascii_digit());
+        if !n.is_empty() && whole && best.is_none_or(|(_, len)| n.len() > len) {
+            best = Some((book, n.len()));
+        }
+    }
+    best.and_then(|(book, len)| in_book(book, &numbers(&typed[len..]))).or_else(|| parse(input))
+}
+
 /// The book `input` names, when no chapter or verse is typed ("John", "1 John", "1co").
 pub fn parse_book(input: &str) -> Option<BookId> {
     let parts = split(input)?;
@@ -165,13 +183,17 @@ fn split(input: &str) -> Option<Parts> {
     if book_key.is_empty() {
         return None;
     }
-    let nums: Vec<u32> = rest[letters_end..]
-        .split(|c: char| !c.is_ascii_digit())
+    let nums = numbers(&rest[letters_end..]);
+    Some(Parts { ordinal, book_key, nums })
+}
+
+/// The chapter and verse numbers typed after a book's name: up to three.
+fn numbers(s: &str) -> Vec<u32> {
+    s.split(|c: char| !c.is_ascii_digit())
         .filter(|p| !p.is_empty())
         .filter_map(|p| p.parse().ok())
         .take(3)
-        .collect();
-    Some(Parts { ordinal, book_key, nums })
+        .collect()
 }
 
 fn normalized_name(b: &crate::books::BookInfo) -> String {
@@ -254,6 +276,25 @@ fn damerau_levenshtein(a: &str, b: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reference_reads_back_in_the_book_names_it_was_printed_with() {
+        let fi = |s: &str| parse_named(s, crate::book_names_fi::short).map(|r| r.display());
+        assert_eq!(fi("1. Moos. 1:1").as_deref(), Some("Genesis 1:1"));
+        assert_eq!(fi("Joh. 3:16–18").as_deref(), Some("John 3:16–18"));
+        assert_eq!(fi("laul. l. 2").as_deref(), Some("Song of Solomon 2"));
+        // Every book, as `ref_label` prints it.
+        for book in BookId::all() {
+            let printed = format!("{} 1:1", crate::book_names_fi::short(book));
+            assert_eq!(
+                parse_named(&printed, crate::book_names_fi::short).map(|r| r.book),
+                Some(book),
+                "{printed}"
+            );
+        }
+        // Other names still read as before.
+        assert_eq!(fi("jn 3:16").as_deref(), Some("John 3:16"));
+    }
 
     fn p(s: &str) -> String {
         parse(s).map(|r| r.display()).unwrap_or_else(|| "-".into())

@@ -36,6 +36,22 @@ every source above; copies of those statements are reproduced in [`bibles.md`](b
   text, no derived index, no test fixtures. They can be imported from a file the user owns or
   fetched with the user's own API key (see the README).
 
+## SWORD verse counts (German versification)
+
+The SWORD importer ([`versification.rs`](../crates/core/src/import/sword/versification.rs)) needs
+the number of verses in each chapter of a module's versification. The German counts
+(`GERMAN_VERSES`: the chapters that differ from the KJV) are counted from Luther 1912, which is
+in the public domain: the file `deu-luther1912.osis.xml` of
+[open-bibles](https://github.com/seven1m/open-bibles), with Num 25, 1 Chr 12 and Ps 13 checked
+against a [1922 Berlin printing of the 1912 text](https://archive.org/details/diebibeloderdie00luth).
+Ps 13 has the printing's six verses; Num 25:19 and 1 Chr 12:41 follow the verse division of the
+Westminster Leningrad Codex (public domain,
+[morphhb](https://github.com/openscriptures/morphhb)). All counts are cross-checked against
+`include/canon_german.h` in CrossWire's SWORD library (GPL-2.0); the KJV and NRSV counts match its
+`canon.h` and `canon_nrsv.h`. Verse counts are facts about how the printed editions number their
+text. No SWORD code or data file is included, and the mapping from German to KJV numbering
+(`GERMAN_MOVES`) is bible-rs's own: `canon_german.h` carries none.
+
 ## Fonts — SIL Open Font License 1.1
 
 | Font | Use | Source | Licence |
@@ -56,6 +72,50 @@ notice is [`objects/LICENSE`](../objects/LICENSE) and the legal code is
 [`CC-BY-4.0.txt`](CC-BY-4.0.txt). Credit them as:
 
 > Ark of the Covenant specs and 3D models © 2026 Micky (github.com/michaelshimeles) / bible-rs contributors, licensed CC BY 4.0, https://github.com/michaelshimeles/bible
+
+## Data packs (desktop app)
+
+The desktop app carries two data files in `data/packs/`. A module of the same kind in the user's
+data folder (made by `bible-rs … import`) takes the bundled one's place. The iOS and web builds
+carry none of them.
+
+| File | Contents | Licence | Pinned version |
+|---|---|---|---|
+| `openbible.xrefs.zst` | Cross-references | CC BY 4.0 | SHA-256 of the downloaded zip |
+| `stepbible.strongs.zst` | Original-language words and lexicon | CC BY 4.0 | STEPBible-Data commit `5de0a47f` |
+
+Both are rebuilt by `cargo run -p xtask -- build-data` from sources pinned in
+[`xtask/src/packs.rs`](../xtask/src/packs.rs).
+
+### Cross-references (OpenBible.info): CC BY 4.0
+
+* Source: <https://a.openbible.info/data/cross-references.zip> (about:
+  <https://www.openbible.info/labs/cross-references/>), SHA-256
+  `bae14b4b409c00551173115e44c0376611739849a74f3837517a7792ec7141d9`. OpenBible.info regenerates
+  the file as votes come in, so a newer download has another hash.
+* Changes: the references and vote counts are re-encoded in bible-rs's binary format.
+* Credit, shown with every list of related verses:
+
+> Cross-references: OpenBible.info, CC BY 4.0
+
+Licensed CC BY 4.0 ([`CC-BY-4.0.txt`](CC-BY-4.0.txt)).
+
+### STEPBible-Data (original-language words and lexicon): CC BY 4.0
+
+* Source: [STEPBible-Data](https://github.com/STEPBible/STEPBible-Data) at commit
+  `5de0a47f35f0fc13dfe1430d104e5db8a4285f9c`: the TAHOT (4 files), TAGNT (2 files), TBESH and TBESG
+  files, each pinned by SHA-256.
+* Changes: parsed and re-encoded in bible-rs's format, keeping what the app shows; textual variants
+  are left out and the HTML in lexicon definitions is reduced to plain text.
+* Credit, shown with every listing:
+
+> STEPBible-Data © Tyndale House Cambridge / STEPBible.org, CC BY 4.0
+
+Licensed CC BY 4.0 ([`CC-BY-4.0.txt`](CC-BY-4.0.txt)). `bible-rs strong import <dir>` replaces the
+bundled data with the user's own download.
+
+The tests of `crates/core/src/strongs.rs` and `crates/app/src/strongs_cli.rs` contain a few rows
+of that data, cut down and with shortened definitions, under the same licence.
 
 ## Test fixtures
 

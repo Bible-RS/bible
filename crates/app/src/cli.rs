@@ -9,6 +9,9 @@
 //! bible-rs export --markdown|--json [-o file]
 //! bible-rs import-notes <export.json>
 //! bible-rs open bible://jhn.3.16-18
+//! bible-rs xrefs import <cross-references.zip>   (OpenBible.info, CC BY)
+//! bible-rs related "jn 3:16" [-t kjv] [--limit 20]
+//! bible-rs strong "jn 3:16"|G25 [-t kjv] [--limit 50] | import <dir>   (STEPBible-Data, CC BY)
 //! ```
 
 use std::path::{Path, PathBuf};
@@ -54,6 +57,9 @@ pub fn run(args: &[String], data_dir: &Path) -> Option<Result<()>> {
         "remove" => remove(rest, data_dir),
         "export" => export(rest, data_dir),
         "import-notes" => import_notes(rest, data_dir),
+        "xrefs" => crate::xrefs_cli::xrefs(rest, data_dir),
+        "related" => crate::xrefs_cli::related(rest, data_dir),
+        "strong" => crate::strongs_cli::strong(rest, data_dir),
         "--version" | "-V" => {
             println!("bible-rs {}", env!("CARGO_PKG_VERSION"));
             Ok(())
@@ -64,7 +70,7 @@ pub fn run(args: &[String], data_dir: &Path) -> Option<Result<()>> {
                 include_str!("cli.rs")
                     .lines()
                     .skip(3)
-                    .take(10)
+                    .take(11)
                     .map(|l| l.trim_start_matches("//! "))
                     .collect::<Vec<_>>()
                     .join("\n")
@@ -102,9 +108,10 @@ fn read(rest: &[String], data_dir: &Path) -> Result<()> {
     let id = translation_id(rest, &lib);
     let t = lib.load(&id)?;
     let input = positional(rest).into_iter().cloned().collect::<Vec<_>>().join(" ");
-    let r = reference::parse(&input).with_context(|| format!("not a reference: {input:?}"))?;
+    let r = reference::parse_named(&input, |b| t.meta.ref_name(b))
+        .with_context(|| format!("not a reference: {input:?}"))?;
     let c = r.chapter_idx();
-    println!("{} ({})", r.display(), t.meta.abbrev);
+    println!("{} ({})", crate::ref_label::passage_label(&t.meta, &r), t.meta.abbrev);
     for v in t.verses_in(c) {
         let inside = match (r.verse, r.verse_end) {
             (None, _) => true,
@@ -137,7 +144,9 @@ fn search_cmd(rest: &[String], data_dir: &Path) -> Result<()> {
         None | Some("all") => Scope::All,
         Some("ot") => Scope::OldTestament,
         Some("nt") => Scope::NewTestament,
-        Some(b) => Scope::Book(reference::parse(b).map(|r| r.book).context("unknown book")?),
+        Some(b) => Scope::Book(
+            reference::parse_named(b, |b| t.meta.ref_name(b)).map(|r| r.book).context("unknown book")?,
+        ),
     };
     let limit: usize = flag(rest, "--limit").and_then(|l| l.parse().ok()).unwrap_or(20);
     // Build the index first so the timing reflects the query itself.
@@ -154,7 +163,7 @@ fn search_cmd(rest: &[String], data_dir: &Path) -> Result<()> {
     );
     for &i in out.verses.iter().take(limit) {
         let v = t.verse_view(i).unwrap();
-        println!("{:<22} {}", v.reference().to_string(), v.plain_text());
+        println!("{:<22} {}", crate::ref_label::ref_label(&t.meta, v.reference()), v.plain_text());
     }
     Ok(())
 }
