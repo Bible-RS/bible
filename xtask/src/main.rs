@@ -7,6 +7,7 @@
 //! `packs.rs` (ids `xrefs` and `strongs`, written to `data/packs/`) are pinned the same way.
 
 mod packs;
+mod similar_eval;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -104,6 +105,7 @@ fn main() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
     match args.first().map(String::as_str) {
         Some("build-data") => build_data(&root, &args[1..]),
+        Some("similar-eval") => similar_eval::run(&root, &args[1..]),
         Some("missing") => {
             // Lists verses present in the first translation but absent from the others.
             let load = |id: &str| -> Result<bible_core::Translation> {
@@ -223,6 +225,7 @@ fn main() -> Result<()> {
         _ => {
             eprintln!(
                 "usage: cargo run -p xtask -- build-data [ids…] | fetch [ids…]\n\
+                 | similar-eval [--display <id>] [--fuse <label,…>] <tsv|orig|bundled>…\n\
                  ids: translations (kjv web bsb asv ylt dby wbs), data packs (xrefs strongs)"
             );
             std::process::exit(2)

@@ -4,10 +4,13 @@
 //! `bible-rs strong <number>` shows a number's lexicon entries and its verses.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::SystemTime;
 
 use anyhow::{Context, Result, bail};
 use bible_core::VerseRef;
 use bible_core::model::Translation;
+use bible_core::similar_orig::OrigIndex;
 use bible_core::strongs::{Builder, Number, Strongs, Word};
 
 use crate::ref_label::ref_label;
@@ -32,6 +35,56 @@ pub fn path(data_dir: &Path) -> PathBuf {
 /// The imported words and lexicon, else the bundled ones.
 pub fn load(data_dir: &Path) -> Option<Result<Strongs>> {
     Some(crate::packs::load(&path(data_dir), crate::packs::STRONGS, Strongs::decode))
+}
+
+/// The Strong's data and the index of the original-words source of Similar built on it, each
+/// loaded once on first use and shared by the Original Words and the Related panels (one decode).
+#[derive(Default)]
+pub struct Shared {
+    /// Read on first use: `None` inside when there is none.
+    data: Option<Option<Result<Arc<Strongs>, String>>>,
+    index: Option<Arc<OrigIndex>>,
+    /// When the imported file the data was read with was last changed (`None`: there was none).
+    read_at: Option<SystemTime>,
+    /// Whether to look for data imported since `data` was read, on the next use.
+    again: bool,
+    /// How many times the data was read.
+    loads: usize,
+}
+
+impl Shared {
+    /// On the next use, read the data again if it was imported or changed since.
+    pub fn look_again(&mut self) {
+        self.again = true;
+    }
+
+    /// The data, read now if it has not been.
+    pub fn strongs(&mut self, data_dir: &Path) -> Option<&Result<Arc<Strongs>, String>> {
+        if std::mem::take(&mut self.again) && crate::xrefs_cli::modified(&path(data_dir)) != self.read_at {
+            self.data = None;
+        }
+        if self.data.is_none() {
+            self.loads += 1;
+            self.index = None;
+            self.read_at = crate::xrefs_cli::modified(&path(data_dir));
+            self.data = Some(load(data_dir).map(|r| r.map(Arc::new).map_err(|e| e.to_string())));
+        }
+        self.data.as_ref()?.as_ref()
+    }
+
+    /// The data and the index of its original words, which is built on the first call. `None`
+    /// when there is no readable data: Similar then works without the original words.
+    pub fn original(&mut self, data_dir: &Path) -> Option<(Arc<Strongs>, Arc<OrigIndex>)> {
+        let Some(Ok(strongs)) = self.strongs(data_dir) else { return None };
+        let strongs = Arc::clone(strongs);
+        let index = self.index.get_or_insert_with(|| Arc::new(OrigIndex::new(&strongs)));
+        Some((strongs, Arc::clone(index)))
+    }
+
+    /// How many times the data was read from disk or the bundle.
+    pub fn loads(&self) -> usize {
+        self.loads
+    }
 }
 
 /// The text files in `dir` whose names start with `prefix`, by name.

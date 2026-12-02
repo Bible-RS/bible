@@ -412,6 +412,16 @@ impl Strongs {
         Ok(Self::new(verses, lexicon))
     }
 
+    /// The verse keys of the words that carry exactly `exact` (no base matching), in order.
+    pub(crate) fn postings(&self, exact: Number) -> &[u32] {
+        self.index.get(&exact).map_or(&[], Vec::as_slice)
+    }
+
+    /// Every verse with words, by key in canonical order.
+    pub(crate) fn verse_words(&self) -> impl Iterator<Item = (u32, &[Word])> {
+        self.verses.iter().map(|(&key, words)| (key, words.as_slice()))
+    }
+
     /// The words of a verse in KJV numbering, in order; empty when the source has none.
     pub fn words(&self, v: VerseRef) -> &[Word] {
         self.verses.get(&v.key()).map_or(&[], Vec::as_slice)

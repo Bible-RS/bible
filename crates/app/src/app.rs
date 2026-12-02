@@ -311,6 +311,8 @@ pub struct BibleApp {
     pub panel: Option<VersePanel>,
     pub related: crate::related_panel::RelatedPanel,
     pub originals: crate::strongs_panel::StrongsPanel,
+    /// The Strong's data, read once for both of the panels above.
+    pub strongs: crate::strongs_cli::Shared,
     settings_ui: Option<SettingsUi>,
     shortcuts_open: bool,
     shortcuts_overlay: crate::shortcuts_overlay::ShortcutsOverlay,
@@ -454,6 +456,7 @@ impl BibleApp {
             panel: None,
             related: Default::default(),
             originals: Default::default(),
+            strongs: Default::default(),
             settings_ui: None,
             shortcuts_open: false,
             shortcuts_overlay: Default::default(),
@@ -963,6 +966,7 @@ impl BibleApp {
                 self.reader.set_selection(Some(v));
                 self.panel = None;
                 self.originals.close();
+                self.strongs.look_again();
                 self.related.open(v);
             }
             Action::OriginalWords => {
@@ -970,6 +974,7 @@ impl BibleApp {
                 self.reader.set_selection(Some(v));
                 self.panel = None;
                 self.related.close();
+                self.strongs.look_again();
                 self.originals.open(v);
             }
             Action::SearchStep(d) => self.sidebar.step_result(d),
@@ -2880,7 +2885,14 @@ impl eframe::App for BibleApp {
                 ui.painter().rect_filled(r, theme::radius::LG, p.sidebar);
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
                 child.set_clip_rect(r);
-                self.related.show(&mut child, &self.library, &self.settings, &self.data_dir, &mut actions);
+                self.related.show(
+                    &mut child,
+                    &self.library,
+                    &self.settings,
+                    &self.data_dir,
+                    &mut self.strongs,
+                    &mut actions,
+                );
             }
             if self.originals.is_open() {
                 let r = egui::Rect::from_min_max(
@@ -2894,7 +2906,14 @@ impl eframe::App for BibleApp {
                 ui.painter().rect_filled(r, theme::radius::LG, p.sidebar);
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
                 child.set_clip_rect(r);
-                self.originals.show(&mut child, &self.library, &self.settings, &self.data_dir, &mut actions);
+                self.originals.show(
+                    &mut child,
+                    &self.library,
+                    &self.settings,
+                    &self.data_dir,
+                    &mut self.strongs,
+                    &mut actions,
+                );
             }
             let material = ctx.animate_bool_with_time(
                 Id::unique("toolbar-material"),
