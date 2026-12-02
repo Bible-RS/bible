@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use bible_core::library::Library;
-use bible_core::similar::{Similar, SimilarVerse};
+use bible_core::similar_panel::Row;
 use bible_core::xrefs::{Related, Xrefs};
 use bible_core::{Translation, VerseRef};
 use eframe::egui::text::{LayoutJob, TextFormat, TextWrapping};
@@ -18,7 +18,7 @@ use eframe::egui::{self, Align2, FontId, Rect, ScrollArea, Sense, Stroke, Ui, po
 use crate::actions::Action;
 use crate::app::Settings;
 use crate::icons;
-use crate::similar_cli::{self, HOW_TO_BUILD};
+use crate::similar_cli::{self, HOW_TO_BUILD, Loaded};
 use crate::theme::{self, text};
 use crate::widgets;
 use crate::xrefs_cli::{self, ATTRIBUTION, HOW_TO_IMPORT};
@@ -35,13 +35,13 @@ pub struct RelatedPanel {
     /// The list for (verse, translation id).
     list: Option<(VerseRef, String, Vec<Related>)>,
     /// The similar-verses module, read on first use like `data`.
-    similar: Option<Option<Result<Similar, String>>>,
+    similar: Option<Option<Result<Loaded, String>>>,
     /// The modules in the data folder `similar` was read from, with when each was last changed.
     similar_files: Vec<(PathBuf, Option<SystemTime>)>,
     /// Whether to look for modules imported since `similar` was read, on the next draw.
     similar_again: bool,
     /// The similar verses for (verse, translation id), cross-references left out.
-    similar_list: Option<(VerseRef, String, Vec<SimilarVerse>)>,
+    similar_list: Option<(VerseRef, String, Vec<Row>)>,
 }
 
 impl RelatedPanel {
@@ -132,7 +132,11 @@ impl RelatedPanel {
                 }
                 _ => Vec::new(),
             };
-            self.similar_list = Some((verse, t.meta.id.clone(), s.related(t, verse, &shown)));
+            self.similar_list = Some((
+                verse,
+                t.meta.id.clone(),
+                s.list(t, verse, &shown, &similar_cli::bundled_abbrev, None),
+            ));
         }
 
         // Header: title, the verse and count, close.
@@ -246,8 +250,8 @@ fn similar_section(
     t: &Translation,
     p: &theme::Palette,
     width: f32,
-    similar: &Option<Result<Similar, String>>,
-    list: &[SimilarVerse],
+    similar: &Option<Result<Loaded, String>>,
+    list: &[Row],
     actions: &mut Vec<Action>,
 ) {
     ui.add_space(12.0);
@@ -269,12 +273,14 @@ fn similar_section(
                 if v.number_end > v.number {
                     label += &format!("–{}", v.number_end);
                 }
-                if row(ui, t, p, width, label, format!("{:.2}", sv.pair.score), &[sv.verse]) {
+                if row(ui, t, p, width, label, format!("{:.2}", sv.score * 100.0), &[sv.verse]) {
                     jump(t, Some(&sv.verse), actions);
                 }
             }
             ui.add_space(4.0);
-            note(ui, similar_cli::attribution(s));
+            for source in &s.sources {
+                note(ui, similar_cli::attribution(source));
+            }
         }
     }
 }
@@ -361,6 +367,35 @@ mod tests {
         panel.open(verse);
         panel.read_xrefs(&dir);
         assert_eq!(count(&panel), 1, "the imported cross-references");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn opening_again_reads_similar_verses_imported_since() {
+        let dir = std::env::temp_dir().join(format!("bible-rs-similar-again-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let verse = VerseRef::new(BookId::PSALMS, 23, 2);
+        let mut panel = RelatedPanel::default();
+        let ids = |panel: &RelatedPanel| match &panel.similar {
+            Some(Some(Ok(l))) => l.sources.iter().map(|s| s.translation.clone()).collect::<Vec<_>>(),
+            _ => Vec::new(),
+        };
+        panel.open(verse);
+        panel.read_similar(&dir);
+        assert_eq!(ids(&panel), ["kr38", "web"], "the bundled sources");
+
+        let (from, to) = (VerseRef::new(BookId(42), 3, 16).key(), VerseRef::new(BookId(0), 1, 1).key());
+        let own = bible_core::similar::Similar::parse(&format!(
+            "# model: m\n# translation: asv\n{from}\t{to}\t0.5\n"
+        ));
+        let path = similar_cli::dir(&dir).join("asv.similar.zst");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, own.unwrap().encode().unwrap()).unwrap();
+        panel.read_similar(&dir);
+        assert_eq!(ids(&panel), ["kr38", "web"], "read again only when the panel opens");
+        panel.open(verse);
+        panel.read_similar(&dir);
+        assert_eq!(ids(&panel), ["kr38", "web", "asv"], "the imported module");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

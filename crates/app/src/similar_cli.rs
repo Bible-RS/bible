@@ -1,6 +1,7 @@
 //! "Similar" verses ([`bible_core::similar`]), precomputed with a sentence model by
-//! `scripts/similar-verses.py`, which needs no model in the app. Those of KR38 are bundled
-//! ([`crate::packs`]); a reader's own replace them:
+//! `scripts/similar-verses.py`, which needs no model in the app. Those of KR38 and WEB are
+//! bundled ([`crate::packs`]); a reader's own module of the same translation replaces the bundled
+//! one, and a module of another translation adds a source ([`load`]):
 //!
 //! ```text
 //! bible-rs similar export -t kr38 > kr38.jsonl        (one {"key","ref","text"} per verse)
@@ -20,6 +21,7 @@ use bible_core::books::BookId;
 use bible_core::library::Library;
 use bible_core::model::{MarkKind, VerseView};
 use bible_core::similar::Similar;
+use bible_core::similar_panel::{Original, Row, Source, panel_list, source_label};
 use bible_core::{Translation, VerseRef};
 
 use crate::ref_label::ref_label;
@@ -56,8 +58,20 @@ pub fn files(data_dir: &Path) -> Vec<(PathBuf, Option<SystemTime>)> {
     files
 }
 
-/// The first module in the data folder that can be read, else the bundled one.
-pub fn load(data_dir: &Path) -> Option<Result<Similar>> {
+/// The sources of "Similar": one module per translation ID (spec §9), and the modules that could
+/// not be read.
+#[derive(Debug, Default)]
+pub struct Loaded {
+    /// The bundled IDs first (`kr38`, `web`), then the reader's other IDs in order of ID.
+    pub sources: Vec<Similar>,
+    /// File names of modules in the data folder that could not be read, in order of path.
+    pub skipped: Vec<String>,
+}
+
+/// The module of each translation ID: the readable `<data>/similar/<id>.similar.zst`, else the
+/// first readable other file that declares the ID (by sorted path), else the bundled pack. Every
+/// ID found is a source. `None` when there is no source at all.
+pub fn load(data_dir: &Path) -> Option<Result<Loaded>> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir(data_dir))
         .into_iter()
         .flatten()
@@ -65,13 +79,72 @@ pub fn load(data_dir: &Path) -> Option<Result<Similar>> {
         .filter(|p| p.to_string_lossy().ends_with(".similar.zst"))
         .collect();
     files.sort();
-    let own = files.iter().find_map(|p| Similar::decode(&std::fs::read(p).ok()?).ok());
-    Some(own.map_or_else(|| Similar::decode(crate::packs::SIMILAR), Ok))
+    let mut loaded = Loaded::default();
+    // (file name, module) of every readable file, in order of path; a module moves out once used.
+    let mut readable: Vec<(String, Option<Similar>)> = Vec::new();
+    for path in &files {
+        let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        match std::fs::read(path).ok().and_then(|bytes| Similar::decode(&bytes).ok()) {
+            Some(s) => readable.push((name, Some(s))),
+            None => loaded.skipped.push(name),
+        }
+    }
+    let declares = |m: &Option<Similar>, id: &str| m.as_ref().is_some_and(|s| s.translation == id);
+    let mut ids: Vec<String> = crate::packs::SIMILAR_PACKS.iter().map(|&(id, _)| id.to_string()).collect();
+    let mut own: Vec<String> =
+        readable.iter().filter_map(|(_, s)| Some(s.as_ref()?.translation.clone())).collect();
+    own.sort();
+    own.dedup();
+    let extra: Vec<String> = own.into_iter().filter(|id| !ids.contains(id)).collect();
+    ids.extend(extra);
+    for id in ids {
+        let canonical = format!("{id}.similar.zst");
+        let at = readable
+            .iter()
+            .position(|(name, m)| *name == canonical && declares(m, &id))
+            .or_else(|| readable.iter().position(|(_, m)| declares(m, &id)));
+        if let Some(s) = at.and_then(|i| readable[i].1.take()) {
+            loaded.sources.push(s);
+        } else if let Some(&(_, bytes)) = crate::packs::SIMILAR_PACKS.iter().find(|&&(b, _)| b == id) {
+            match Similar::decode(bytes) {
+                Ok(s) => loaded.sources.push(s),
+                Err(e) => return Some(Err(e.context(format!("the bundled {id} similar verses")))),
+            }
+        }
+    }
+    (!loaded.sources.is_empty()).then_some(Ok(loaded))
 }
 
 /// The footnote under the list: "Similar: <model> on <translation>".
 pub fn attribution(s: &Similar) -> String {
     format!("Similar: {} on {}", s.model, s.translation)
+}
+
+/// The abbreviation of a bundled translation (`WEB`, `KR38`), for the tag of its source.
+pub fn bundled_abbrev(id: &str) -> Option<String> {
+    Some(bible_core::format::read_meta(bible_core::bundled::bytes(id)?).ok()?.abbrev)
+}
+
+impl Loaded {
+    /// The fused list for `v` shown in `t` (see [`bible_core::similar_panel::panel_list`]); a
+    /// source is tagged with `abbrev` of its translation ID, else the ID in capitals.
+    pub fn list(
+        &self,
+        t: &Translation,
+        v: VerseRef,
+        shown: &[u32],
+        abbrev: &dyn Fn(&str) -> Option<String>,
+        orig: Option<Original<'_>>,
+    ) -> Vec<Row> {
+        let labels: Vec<String> = self
+            .sources
+            .iter()
+            .map(|s| source_label(&s.translation, abbrev(&s.translation).as_deref()))
+            .collect();
+        let sources: Vec<Source<'_>> =
+            self.sources.iter().zip(&labels).map(|(similar, label)| Source { similar, label }).collect();
+        panel_list(t, v, shown, &sources, orig)
+    }
 }
 
 /// The "Similar" part of `bible-rs related`: verses near `v` in meaning, those in `shown` left out.
@@ -83,18 +156,19 @@ pub fn print_similar(
     limit: usize,
     text: impl Fn(&[u32]) -> String,
 ) -> Result<()> {
-    let Some(s) = load(data_dir) else {
+    let Some(loaded) = load(data_dir) else {
         println!("\n{HOW_TO_BUILD}");
         return Ok(());
     };
-    let s = s.context("reading the similar verses")?;
-    let list = s.related(t, v, shown);
+    let loaded = loaded.context("reading the similar verses")?;
+    let list = loaded.list(t, v, shown, &bundled_abbrev, None);
     let at = ref_label(&t.meta, v);
-    println!("\n{} similar to {at} ({}) · {}", list.len(), t.meta.abbrev, attribution(&s));
-    for sv in list.iter().take(limit) {
-        let Some(view) = t.verse_view(sv.verse) else { continue };
+    let sources: Vec<String> = loaded.sources.iter().map(attribution).collect();
+    println!("\n{} similar to {at} ({}) · {}", list.len(), t.meta.abbrev, sources.join(" · "));
+    for row in list.iter().take(limit) {
+        let Some(view) = t.verse_view(row.verse) else { continue };
         let at = ref_label(&t.meta, view.reference());
-        println!("{at:<22} {:>5.2}  {}", sv.pair.score, text(&[sv.verse]));
+        println!("{at:<22} {:>5.2}  {}", row.score * 100.0, text(&[row.verse]));
     }
     Ok(())
 }
