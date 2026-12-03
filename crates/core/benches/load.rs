@@ -12,7 +12,7 @@ fn bench(c: &mut Criterion) {
     c.bench_function("load/read metadata only", |b| {
         b.iter(|| black_box(bible_core::format::read_meta(black_box(bytes)).unwrap()))
     });
-    c.bench_function("load/all 7 bundled metadata", |b| b.iter(|| black_box(bible_core::bundled::metas())));
+    c.bench_function("load/all bundled metadata", |b| b.iter(|| black_box(bible_core::bundled::metas())));
     c.bench_function("reference/parse \"1co13:4-7\"", |b| {
         b.iter(|| black_box(bible_core::reference::parse(black_box("1co13:4-7"))))
     });

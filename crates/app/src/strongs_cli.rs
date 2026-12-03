@@ -340,6 +340,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn a_reference_printed_in_finnish_reads_back() {
+        let dir = std::env::temp_dir().join(format!("bible-rs-strong-finnish-{}", std::process::id()));
+        // KR38 (public domain) prints Genesis as "1. Moos.".
+        assert!(strong(&["-t", "kr38", "1. Moos. 1:1"].map(String::from), &dir).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn strongs() -> Strongs {
         let mut b = Builder::default();
         b.words(WORDS);

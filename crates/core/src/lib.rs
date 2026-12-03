@@ -4,6 +4,8 @@
 pub mod book_names_fi;
 pub mod books;
 pub mod bundled;
+#[cfg(feature = "tls")]
+pub mod catalog;
 pub mod content;
 pub mod copy;
 #[cfg(feature = "native")]
@@ -12,6 +14,7 @@ pub mod format;
 pub mod highlight;
 #[cfg(feature = "import")]
 pub mod import;
+pub mod lemma;
 #[cfg(feature = "native")]
 pub mod library;
 pub mod link;

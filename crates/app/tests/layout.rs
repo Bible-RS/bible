@@ -252,3 +252,29 @@ fn text_runs_are_the_verses_text() {
     let first = b.runs.iter().find(|r| r.verse == vi).unwrap();
     assert_eq!(b.text_pos(start + 1), Some((vi, first.offset)), "inside the number");
 }
+
+/// A psalm's label names the book as the translation does: "PS. 23" in Finnish, as other
+/// chapters' labels use its short name, and in focus mode and parallel columns too.
+#[test]
+fn a_psalms_label_uses_the_translations_book_name() {
+    let kr38 = bible_core::bundled::load("kr38").unwrap();
+    let c = ChapterIdx::new(BookId::PSALMS, 23).unwrap();
+    let labels =
+        |l: &ChapterLayout| -> Vec<String> { l.labels.iter().map(|(_, g)| g.text().to_string()).collect() };
+    let single = chapter(&kr38, &Typography::default(), c);
+    assert!(labels(&single).iter().any(|l| l == "PS. 23"), "{:?}", labels(&single));
+    let focus = Typography { quiet_head: true, ..Typography::default() };
+    let quiet = chapter(&kr38, &focus, c);
+    assert!(labels(&quiet).iter().any(|l| l.starts_with("PS. 23 ·")), "{:?}", labels(&quiet));
+    let cols =
+        vec![("KR38".to_string(), ColumnText::Ready(&kr38)), ("KR38".to_string(), ColumnText::Ready(&kr38))];
+    let parallel = with_fonts(|ctx| {
+        let typo = Typography::default();
+        let cx = Ctx::new(&typo, Theme::Light, 400.0, 32.0);
+        ctx.fonts_mut(|f| layout::layout_parallel(f, &cx, &cols, c))
+    });
+    assert!(labels(&parallel).iter().any(|l| l == "PS. 23"), "{:?}", labels(&parallel));
+    // English keeps the singular.
+    let kjv = bible_core::bundled::load("kjv").unwrap();
+    assert!(labels(&chapter(&kjv, &Typography::default(), c)).iter().any(|l| l == "PSALM 23"));
+}

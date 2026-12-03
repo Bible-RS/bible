@@ -537,6 +537,7 @@ dependencies = [
  "ruzstd",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "ureq",
  "zip",
  "zstd",
@@ -580,6 +581,7 @@ dependencies = [
  "windows-sys 0.61.2",
  "winit",
  "wry",
+ "zip",
 ]
 
 [[package]]

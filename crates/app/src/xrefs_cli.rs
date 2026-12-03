@@ -143,4 +143,12 @@ mod tests {
         assert!(e.contains("unknown option --lmit"), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn a_reference_printed_in_finnish_reads_back() {
+        let dir = std::env::temp_dir().join(format!("bible-rs-related-finnish-{}", std::process::id()));
+        // KR38 (public domain) prints Genesis as "1. Moos.".
+        assert!(related(&["-t", "kr38", "1. Moos. 1:1"].map(String::from), &dir).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
