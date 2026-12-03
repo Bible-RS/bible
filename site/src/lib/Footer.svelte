@@ -8,6 +8,7 @@
 
 <footer class="footer">
 	<div class="brand">
+		<!-- Empty alt because the name beside it says the same. -->
 		<img src="/icon.png" width="20" height="20" alt="" />
 		<span>{NAME}</span>
 	</div>

@@ -181,7 +181,7 @@
 
 <main id="top">
 	<header class="hero">
-		<img class="logo" src="/icon.png" width="112" height="112" alt="" />
+		<img class="logo" src="/icon.png" width="112" height="112" alt="The {NAME} app icon: an open book with a red ribbon bookmark" />
 		<h1>The Bible, instantly.</h1>
 		<p class="lede">
 			A very fast, native Bible reader for the Mac, written in Rust.<br />

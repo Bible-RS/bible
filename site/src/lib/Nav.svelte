@@ -15,6 +15,7 @@
 <nav class="nav">
 	<div class="bar">
 		<a class="brand" href="{resolve('/(site)')}#top" aria-label="{NAME}, home">
+			<!-- Empty alt because the link's label already names the app. -->
 			<img src="/icon.png" width="26" height="26" alt="" />
 			<span>{NAME}</span>
 		</a>
