@@ -13,6 +13,7 @@
 //! bible-rs xrefs import <cross-references.zip>   (OpenBible.info, CC BY)
 //! bible-rs related "jn 3:16" [-t kjv] [--limit 20]
 //! bible-rs similar export -t kr38 | import <similar.tsv>   (scripts/similar-verses.py)
+//! bible-rs meaning -t kr38 "<what the verse is about>"   (sends the query to the model API)
 //! bible-rs strong "jn 3:16"|G25 [-t kjv] [--limit 50] | import <dir>   (STEPBible-Data, CC BY)
 //! bible-rs install [kr92 [--accept-terms]]   (downloads from CrossWire and shows its terms; installs only with --accept-terms)
 //! ```
@@ -64,6 +65,7 @@ pub fn run(args: &[String], data_dir: &Path) -> Option<Result<()>> {
         "xrefs" => crate::xrefs_cli::xrefs(rest, data_dir),
         "related" => crate::xrefs_cli::related(rest, data_dir),
         "similar" => crate::similar_cli::similar(rest, data_dir),
+        "meaning" => crate::meaning::cli(rest, data_dir),
         "strong" => crate::strongs_cli::strong(rest, data_dir),
         "install" => crate::install_cli::install(rest, data_dir),
         "--version" | "-V" => {
@@ -76,7 +78,7 @@ pub fn run(args: &[String], data_dir: &Path) -> Option<Result<()>> {
                 include_str!("cli.rs")
                     .lines()
                     .skip(3)
-                    .take(14)
+                    .take(15)
                     .map(|l| l.trim_start_matches("//! "))
                     .collect::<Vec<_>>()
                     .join("\n")

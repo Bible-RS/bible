@@ -65,6 +65,16 @@
 			<code>bible-rs install kr92</code>, the app downloads that translation from CrossWire's
 			server. The request carries the app's version, and CrossWire sees your IP address.
 		</li>
+		<li>
+			Search by meaning, if you set it up. When you tick Meaning under the search field (with text
+			already in the field, that sends it at once), press Return while it is ticked, or run
+			<code>bible-rs meaning</code>, the app sends what you typed, with its own instructions to the
+			model (they name the translation you are reading and its language) and your API key if you
+			gave one, to Anthropic or to the OpenAI-compatible server whose address you entered. A key
+			for an OpenAI-compatible server goes only to the address it was saved for. It sends
+			no verse text, notes or highlights. That provider's privacy
+			policy covers the request.
+		</li>
 	</ul>
 
 	<h2>Sharing and crash reports</h2>

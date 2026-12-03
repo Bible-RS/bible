@@ -71,6 +71,10 @@ pub struct Settings {
     pub book_grouping: BookGrouping,
     /// Data → Study Library (beta): the folder the study syncs with, if any.
     pub study_library: Option<String>,
+    /// Reading › Meaning search: the sidebar may send search queries to a model (`crate::meaning`).
+    pub meaning_search: bool,
+    /// Its provider, model and address (the key is in the secret store).
+    pub meaning_api: crate::meaning::ApiSettings,
 }
 
 fn yes() -> bool {
@@ -109,6 +113,8 @@ impl Default for Settings {
             pinned_books: Vec::new(),
             book_grouping: BookGrouping::Testament,
             study_library: None,
+            meaning_search: false,
+            meaning_api: Default::default(),
         }
     }
 }
@@ -2746,6 +2752,10 @@ impl eframe::App for BibleApp {
                         pinned: self.settings.pinned(),
                         grouping: self.settings.book_grouping,
                     };
+                    let api = &self.settings.meaning_api;
+                    self.sidebar.meaning_opt_in = (self.settings.meaning_search)
+                        .then(|| api.endpoint(api.saved_key(|name| self.library.api_key(name))))
+                        .flatten();
                     self.sidebar.show(&mut child, &env, &mut self.settings.whole_words, &mut actions);
                 });
         }

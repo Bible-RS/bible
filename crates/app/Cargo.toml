@@ -19,6 +19,8 @@ bible-core = { workspace = true, default-features = true }
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# Meaning search: the model's API over HTTPS (the same ureq and rustls as bible-core).
+ureq = { version = "3", default-features = false }
 # 0.37 keeps the glow (OpenGL) path answering compositor pings when Hyprland
 # hides the window and stops sending Wayland frame callbacks, so the app no
 # longer shows "Application Not Responding" (emilk/egui#8631, issue #83).

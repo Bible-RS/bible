@@ -24,6 +24,9 @@ use crate::sidebar::BookGrouping;
 use crate::theme::{self, Palette, Theme, text};
 use crate::widgets::{self, Button, Kind};
 
+#[path = "meaning_settings.rs"]
+mod meaning_settings;
+
 /// The window's width, its title bar and its tab strip (icon tabs 76 × 52, 12 pt below).
 const WIDTH: f32 = 720.0;
 const TITLE_BAR: f32 = 52.0;
@@ -1724,6 +1727,8 @@ fn reading(ui: &mut Ui, library: &Library, settings: &mut Settings, actions: &mu
     });
     ui.add_space(24.0);
 
+    meaning_settings::show(ui, p, library, &mut settings.meaning_search, &mut settings.meaning_api);
+
     // Footer: the fonts' licence, and a reset.
     let (r, _) = ui.allocate_exact_size(vec2(width, 32.0), Sense::hover());
     ui.painter().text(
@@ -2155,7 +2160,7 @@ fn about(ui: &mut Ui, p: &Palette) {
     ui.painter().text(
         r.center(),
         Align2::CENTER_CENTER,
-        "No accounts, no tracking, no network unless you add an online translation.",
+        "No accounts, no tracking. Online only for updates and what you ask for.",
         text::SMALL.font(),
         p.ink_3,
     );
