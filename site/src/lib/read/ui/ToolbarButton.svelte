@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Icon from './Icon.svelte';
 	import type { IconName } from './icons';
+	import { tooltip } from './tooltip';
 
 	interface Props {
 		icon: IconName;
@@ -36,8 +37,8 @@
 	type="button"
 	class={['button', { on, open }]}
 	style:width="{width}px"
-	title={label}
 	aria-label={label}
+	use:tooltip={label}
 	aria-pressed={toggle ? on : undefined}
 	aria-expanded={open || undefined}
 	{disabled}

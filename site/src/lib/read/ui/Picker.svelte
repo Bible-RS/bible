@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Icon from './Icon.svelte';
+	import { tooltip } from './tooltip';
 
 	interface Props {
 		text: string;
@@ -13,6 +14,7 @@
 	}
 
 	let { text, label, padLeft = 14, padRight = 12, open = false, onclick, el = $bindable() }: Props = $props();
+	const id = $props.id();
 </script>
 
 <!-- A picker inside a capsule: 13 pt semibold, then a 12 pt chevron 4 pt after. -->
@@ -21,14 +23,16 @@
 	type="button"
 	class={['picker', { open }]}
 	style:padding="0 {padRight}px 0 {padLeft}px"
-	title={label}
+	aria-describedby="{id}-label"
 	aria-haspopup="true"
 	aria-expanded={open}
+	use:tooltip={label}
 	{onclick}
 >
 	<span class="text">{text}</span>
 	<Icon name="chevron-down" size={12} class="chevron" />
 </button>
+<span id="{id}-label" hidden>{label}</span>
 
 <style>
 	.picker {

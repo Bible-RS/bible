@@ -136,6 +136,29 @@ html[data-read] :where(a.follow) {
 	-webkit-tap-highlight-color: transparent;
 }
 
+/* A toolbar control's tooltip (ui/tooltip.ts), in the Mac's popup frame: the surface with the
+   popover ring and shadow, a 6 pt margin around 13 pt text. Below popovers (60) and sheets (80),
+   since it shows under its control, where a neighbouring control's menu may be open. */
+html[data-read] .tooltip {
+	position: fixed;
+	z-index: 50;
+	padding: 4px 6px;
+	border-radius: var(--radius-md);
+	background: var(--surface);
+	box-shadow: var(--shadow-popover);
+	color: var(--ink);
+	font: var(--type-ui);
+	white-space: nowrap;
+	pointer-events: none;
+	animation: tooltip-in var(--motion-fast) var(--motion-easing);
+}
+
+@keyframes tooltip-in {
+	from {
+		opacity: 0;
+	}
+}
+
 html[data-read] ::selection {
 	background: var(--selection);
 }
