@@ -51,7 +51,7 @@ fn translations_list_the_bundled_texts() {
     let (bible, dir) = open("translations");
     let list = bible.translations();
     let ids: Vec<&str> = list.iter().map(|t| t.id.as_str()).collect();
-    assert_eq!(ids, ["kjv", "web", "bsb", "asv", "ylt", "dby", "wbs"]);
+    assert_eq!(ids, ["kjv", "web", "bsb", "asv", "ylt", "dby", "wbs", "kr38"]);
     assert!(
         list.iter().all(|t| t.origin == TranslationOrigin::Bundled && t.license.starts_with("Public Domain"))
     );

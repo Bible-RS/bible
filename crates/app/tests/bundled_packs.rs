@@ -1,13 +1,17 @@
 //! The data-pack loaders: the bundled packs answer when the data folder has no module or one that
-//! can't be read, and the reader's own module wins when it can.
+//! can't be used, and the reader's own module wins when it can.
 
 use std::path::{Path, PathBuf};
 
 use bible_core::books::BookId;
+use bible_core::lemma::{LemmaModule, LemmaQuery};
+use bible_core::model::{TranslationBuilder, TranslationMeta};
+use bible_core::search::Scope;
 use bible_core::similar::Similar;
 use bible_core::strongs::{Builder, Number};
 use bible_core::xrefs::Xrefs;
 use bible_core::{Translation, VerseRef};
+use bible_rs::word_search::{self, Module};
 use bible_rs::{packs, similar_cli, strongs_cli, xrefs_cli};
 
 const JOHN: BookId = BookId(42);
@@ -33,12 +37,47 @@ fn bundled(id: &str) -> Translation {
     bible_core::bundled::load(id).unwrap()
 }
 
-/// The bundled similar verses: the KR38 source lists some for John 3:16.
-fn assert_bundled_similar(dir: &Path) {
+/// A text calling itself `id` that is not the bundled one.
+fn other_text(id: &str) -> Translation {
+    let mut b = TranslationBuilder::new(TranslationMeta { id: id.into(), ..Default::default() });
+    b.begin_book(JOHN);
+    b.begin_chapter(3);
+    b.begin_verse(16, 16);
+    b.text("Alussa oli Sana.");
+    b.finish()
+}
+
+/// A search module of `t` that lists no base forms, marked as made by `analyzer`.
+fn own_index(t: &Translation, analyzer: &str) -> Vec<u8> {
+    let forms = bible_core::lemma::vocabulary(t);
+    let readings = vec![Vec::new(); forms.len()];
+    LemmaModule::build(t, analyzer, &forms, &readings).encode().unwrap()
+}
+
+fn ready(dir: &Path, t: &Translation) -> Box<LemmaModule> {
+    match word_search::load(dir, t) {
+        Module::Ready(m) => m,
+        Module::Stale => panic!("stale"),
+        Module::None => panic!("no module"),
+    }
+}
+
+/// The bundled similar verses, and the bundled KR38 index finding John 3:16 ("rakastanut") for
+/// "rakastaa" with no helper, by the base forms it lists.
+fn assert_bundled_finnish(dir: &Path) {
+    let john_3_16 = VerseRef::new(JOHN, 3, 16);
+    let kr38 = bundled("kr38");
+
     let loaded = similar_cli::load(dir).expect("similar verses").unwrap();
     let similar = &loaded.sources[0];
     assert_eq!(similar.translation, "kr38");
-    assert!(!similar.from_verse(VerseRef::new(JOHN, 3, 16)).is_empty());
+    assert!(!similar.related(&kr38, john_3_16, &[]).is_empty());
+
+    let m = ready(dir, &kr38);
+    let query = LemmaQuery::parse("rakastaa ");
+    let verse = kr38.find(john_3_16).unwrap();
+    assert!(verse.plain_text().contains("rakastanut"));
+    assert!(m.search(&kr38, &query, Scope::All).verses.contains(&verse.index));
 }
 
 /// The bundled packs: John 3:16 has related verses, and ἀγαπάω among its words.
@@ -87,9 +126,14 @@ fn a_module_that_cannot_be_read_leaves_the_bundled_pack() {
 }
 
 #[test]
-fn an_empty_data_folder_gets_the_bundled_similar_verses() {
-    let dir = data_dir("empty-similar");
-    assert_bundled_similar(&dir);
+fn an_empty_data_folder_gets_similar_verses_and_word_forms_for_kr38() {
+    let dir = data_dir("empty-finnish");
+    assert_bundled_finnish(&dir);
+    // The command line takes the word-form path, not the exact one.
+    assert!(word_search::search(&bundled("kr38"), "rakastaa", Scope::All, 0, &dir).unwrap());
+    // Only KR38 has a bundled index, and only for the bundled text.
+    assert!(matches!(word_search::load(&dir, &bundled("kjv")), Module::None));
+    assert!(matches!(word_search::load(&dir, &other_text("kr38")), Module::None));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -184,28 +228,44 @@ fn a_module_that_cannot_be_read_is_skipped_and_named() {
 }
 
 #[test]
-fn the_data_folders_similar_verses_win() {
-    let dir = data_dir("own-similar");
+fn the_data_folders_similar_verses_and_current_index_win() {
+    let dir = data_dir("own-finnish");
     store(&similar_cli::dir(&dir).join("web.similar.zst"), &module("web", "mine"));
     // A file before it by name that can't be read does not hide it.
     store(&similar_cli::dir(&dir).join("bad.similar.zst"), &junk());
+    let kr38 = bundled("kr38");
+    store(&word_search::module_path(&dir, "kr38").unwrap(), &own_index(&kr38, "mine"));
 
     let got = sources(&dir);
     assert_eq!((got[1].0.as_str(), got[1].1.as_str(), got[1].2), ("web", "mine", 1));
     assert_eq!(skipped(&dir), ["bad.similar.zst"]);
+    assert_eq!(ready(&dir, &kr38).analyzer(), "mine");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
-fn a_similar_module_that_cannot_be_read_leaves_the_bundled_one() {
-    let dir = data_dir("corrupt-similar");
+fn an_unusable_similar_module_or_index_leaves_the_bundled_one() {
+    let dir = data_dir("unusable-finnish");
     store(&similar_cli::dir(&dir).join("kr38.similar.zst"), &junk());
-    assert_bundled_similar(&dir);
+    // An index built for other text.
+    store(&word_search::module_path(&dir, "kr38").unwrap(), &own_index(&other_text("kr38"), "mine"));
+    assert_bundled_finnish(&dir);
+    // Another translation's is still reported as out of date.
+    store(&word_search::module_path(&dir, "kjv").unwrap(), &own_index(&other_text("kjv"), "mine"));
+    assert!(matches!(word_search::load(&dir, &bundled("kjv")), Module::Stale));
+
+    // An index that can't be read.
+    store(&word_search::module_path(&dir, "kr38").unwrap(), &junk());
+    assert_bundled_finnish(&dir);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Fails when the bundled KR38 changes: rebuild the packs made from it (see `packs`).
 #[test]
-fn the_bundled_similar_verses_come_from_a_shippable_model() {
+fn the_packs_made_from_kr38_match_the_bundled_text() {
+    let kr38 = bundled("kr38");
+    assert_eq!(packs::KR38_FINGERPRINT, bible_core::lemma::fingerprint(&kr38));
+    assert!(LemmaModule::decode(packs::KR38_WORDS).unwrap().is_current(&kr38));
     let similar = Similar::decode(packs::SIMILAR).unwrap();
     assert_eq!(similar.translation, "kr38");
     // Only a model whose licence lets its results be shipped.
@@ -215,10 +275,11 @@ fn the_bundled_similar_verses_come_from_a_shippable_model() {
     );
 }
 
-/// The English pack is made from the bundled WEB: rebuild it when that text changes (see `packs`).
+/// Fails when the bundled WEB changes: rebuild the English similar pack (see `packs`).
 #[test]
 fn the_english_pack_matches_the_bundled_text() {
     let web = bundled("web");
+    assert_eq!(packs::WEB_FINGERPRINT, bible_core::lemma::fingerprint(&web));
     let similar = Similar::decode(packs::SIMILAR_EN).unwrap();
     assert_eq!(similar.translation, "web");
     assert_eq!(similar.model, "mixedbread-ai/mxbai-embed-large-v1@b33106f585b9ce46904ad7443a3b52b7a63e231c");
@@ -238,10 +299,10 @@ fn the_bundled_sources_fuse_into_one_tagged_list_in_any_display_text() {
     let dir = data_dir("fused");
     let loaded = similar_cli::load(&dir).unwrap().unwrap();
     let john_3_16 = VerseRef::new(JOHN, 3, 16);
-    let (kjv_like, kjv) = (bundled("web"), bundled("kjv"));
+    let (kjv_like, kr38) = (bundled("web"), bundled("kr38"));
     let (a, b) = (
         loaded.list(&kjv_like, john_3_16, &[], &similar_cli::bundled_abbrev, None),
-        loaded.list(&kjv, john_3_16, &[], &similar_cli::bundled_abbrev, None),
+        loaded.list(&kr38, john_3_16, &[], &similar_cli::bundled_abbrev, None),
     );
     assert_eq!(a.len(), 20);
     assert!(a.iter().any(|r| r.tags == ["KR38", "WEB"]), "{a:?}");
@@ -250,7 +311,7 @@ fn the_bundled_sources_fuse_into_one_tagged_list_in_any_display_text() {
     let refs = |t: &Translation, rows: &[bible_core::similar_panel::Row]| -> Vec<VerseRef> {
         rows.iter().map(|r| t.verse_view(r.verse).unwrap().reference()).collect()
     };
-    assert_eq!(refs(&kjv_like, &a), refs(&kjv, &b));
+    assert_eq!(refs(&kjv_like, &a), refs(&kr38, &b));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

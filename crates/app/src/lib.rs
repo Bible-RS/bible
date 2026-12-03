@@ -12,7 +12,10 @@ pub mod compare_popover;
 pub mod deep_link;
 pub mod icons;
 pub mod import_sheet;
+pub mod install_cli;
+pub mod install_sheet;
 pub mod keymap;
+pub mod lang_voikko;
 #[cfg(target_os = "macos")]
 pub mod macos_menu;
 #[cfg(target_os = "macos")]
@@ -57,6 +60,7 @@ pub mod webview;
 pub mod widgets;
 #[cfg(windows)]
 pub mod windows_menu;
+pub mod word_search;
 pub mod xrefs_cli;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};

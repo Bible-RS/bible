@@ -23,6 +23,9 @@ use crate::book_filter;
 use crate::theme::{self, Palette, Theme, text};
 use crate::widgets;
 
+#[path = "word_forms_ui.rs"]
+mod word_forms_ui;
+
 /// Source-list geometry (points): rows inset from the panel's edges, 32 pt rows on 8 pt padding.
 const LIST_INSET: f32 = 8.0;
 const ROW_HEIGHT: f32 = 32.0;
@@ -155,6 +158,7 @@ pub struct Sidebar {
     activity: (u64, Activity),
     /// For a search that found nothing: a spelling that finds verses (query, count, first verse).
     suggestion: Option<(String, usize, u32)>,
+    word_forms: word_forms_ui::WordForms,
 }
 
 impl Sidebar {
@@ -189,6 +193,7 @@ impl Sidebar {
             revealed: None,
             activity: (0, Activity::default()),
             suggestion: None,
+            word_forms: Default::default(),
         }
     }
 
@@ -248,6 +253,11 @@ impl Sidebar {
 
     pub fn invalidate_search(&mut self) {
         self.key = None;
+    }
+
+    /// `id`'s word-form index has just been built: read it again.
+    pub fn reload_word_forms(&mut self, id: &str) {
+        self.word_forms.forget(id);
     }
 
     pub fn query(&self) -> &str {
@@ -937,6 +947,9 @@ impl Sidebar {
             );
             return;
         };
+        if self.word_forms.poll(ui.ctx(), &t) {
+            self.key = None;
+        }
         let mut jump_to: Option<u32> = None;
         // The query lives in the toolbar's field; arrow keys and return drive the results, and the
         // reader's result navigator steps through them.
@@ -1022,13 +1035,14 @@ impl Sidebar {
                 if widgets::checkbox(ui, p, check, *whole_words, "Whole words").clicked() {
                     *whole_words = !*whole_words;
                 }
+                self.word_forms.controls(ui, p, &t.meta.id);
 
                 // Run the search when its inputs change (well under a millisecond on the KJV).
                 let key = (self.query.clone(), translation.to_string(), self.scope, *whole_words);
                 if self.key.as_ref() != Some(&key) || self.order_key != (self.current_first, book) {
-                    let out = bible_core::search::run(&t, &self.query, self.scope, *whole_words);
+                    let out = self.word_forms.run(ui.ctx(), &t, &self.query, self.scope, *whole_words);
                     let mut verses = out.verses;
-                    if self.current_first {
+                    if self.current_first && out.full.is_none() {
                         // Stable: this book's hits first, the rest in canonical order.
                         verses.sort_by_key(|vi| t.verse_view(*vi).is_none_or(|v| v.chapter.book() != book));
                     }
@@ -1038,7 +1052,11 @@ impl Sidebar {
                     self.order_key = (self.current_first, book);
                     self.selected = 0;
                     let query = Query::parse(&self.query, *whole_words);
-                    self.entries = Arc::new(result_entries(ui, &t, &self.results, &query));
+                    self.entries = Arc::new(
+                        self.word_forms
+                            .entries(ui, &t, &self.results)
+                            .unwrap_or_else(|| result_entries(ui, &t, &self.results, &query)),
+                    );
                     self.suggestion = if self.results.is_empty() {
                         bible_core::search::suggest(&t, &self.query, self.scope, *whole_words)
                     } else {
@@ -1059,7 +1077,9 @@ impl Sidebar {
 
                 let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
                 let n = self.results.len();
-                let books = self.entries.iter().filter(|e| matches!(e.kind, EntryKind::Header(..))).count();
+                let books = self.word_forms.books(&t, &self.results).unwrap_or_else(|| {
+                    self.entries.iter().filter(|e| matches!(e.kind, EntryKind::Header(..))).count()
+                });
                 let summary = format!(
                     "{} {} in {} {}",
                     group(n),
@@ -1152,6 +1172,7 @@ impl Sidebar {
                             p.ink_3,
                         );
                     }
+                    EntryKind::Group(every, count) => word_forms_ui::paint_group(ui, p, r, every, count),
                     EntryKind::Item(i, rows) => {
                         let vi = self.results[i];
                         let Some(v) = t.verse_view(vi) else { continue };
@@ -1184,8 +1205,10 @@ impl Sidebar {
                             theme::ui_medium(11.0),
                             p.ink_3,
                         );
-                        let (job, hits) =
-                            snippet_job(&v.plain_text(), &query, inner.width(), rows as usize, theme);
+                        let text = v.plain_text();
+                        let ranges =
+                            self.word_forms.ranges(&t, vi).unwrap_or_else(|| hit_ranges(&text, &query));
+                        let (job, hits) = snippet_layout(&text, ranges, inner.width(), rows as usize, theme);
                         paint_snippet(ui.painter(), p, pos2(inner.left(), inner.top() + 20.0), job, &hits);
                         if resp.clicked() {
                             self.selected = i;
@@ -1743,6 +1766,17 @@ pub fn snippet_job(
     rows: usize,
     theme: Theme,
 ) -> (LayoutJob, Vec<std::ops::Range<usize>>) {
+    snippet_layout(text, hit_ranges(text, query), width, rows, theme)
+}
+
+/// [`snippet_job`] with the hits given.
+fn snippet_layout(
+    text: &str,
+    ranges: Vec<std::ops::Range<usize>>,
+    width: f32,
+    rows: usize,
+    theme: Theme,
+) -> (LayoutJob, Vec<std::ops::Range<usize>>) {
     let p = theme.palette();
     let base = TextFormat {
         font_id: FontId::new(text::SNIPPET_SM.size, theme::family(theme::SERIF)),
@@ -1755,7 +1789,6 @@ pub fn snippet_job(
         color: p.ink,
         ..base.clone()
     };
-    let ranges = hit_ranges(text, query);
     let start = kwic_start(text, &ranges);
     let mut job = LayoutJob::default();
     let mut chars = 0usize;
@@ -1853,6 +1886,8 @@ fn paint_snippet(
 enum EntryKind {
     Header(BookId, usize),
     Item(usize, u8),
+    /// A word-form search's group: every word (`true`) or some of them, and its size.
+    Group(bool, usize),
 }
 
 #[derive(Clone, Copy)]

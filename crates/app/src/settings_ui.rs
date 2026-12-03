@@ -18,6 +18,7 @@ use eframe::egui::{
 use crate::actions::{Action, ExportKind, SettingsTab};
 use crate::app::{Settings, TaskResult};
 use crate::icons;
+use crate::install_sheet::Installer;
 use crate::reader::layout::{Mode, Typography};
 use crate::sidebar::BookGrouping;
 use crate::theme::{self, Palette, Theme, text};
@@ -652,6 +653,7 @@ impl SettingsUi {
         actions: &mut Vec<Action>,
         tx: &Sender<TaskResult>,
         import: &mut Option<(PathBuf, Option<String>)>,
+        install: &mut Installer,
     ) -> bool {
         if crate::offscreen() {
             // A screenshot of the window: fill the main window with it.
@@ -662,7 +664,7 @@ impl SettingsUi {
                 .show(ctx, |ui| {
                     ui.set_min_size(screen.size());
                     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(screen));
-                    self.window(&mut child, library, settings, study, actions, tx, import);
+                    self.window(&mut child, library, settings, study, actions, tx, import, install);
                 });
             return true;
         }
@@ -679,8 +681,9 @@ impl SettingsUi {
         ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("settings"), builder, |ui, _class| {
             #[cfg(target_os = "macos")]
             crate::macos_window::unify_window_titled("Settings");
-            if ui.ctx().input(|i| i.viewport().close_requested() || i.key_pressed(egui::Key::Escape))
-                && !ui.ctx().egui_wants_keyboard_input()
+            if ui.ctx().input(|i| {
+                i.viewport().close_requested() || i.key_pressed(egui::Key::Escape) && !install.is_open()
+            }) && !ui.ctx().egui_wants_keyboard_input()
             {
                 open = false;
             }
@@ -689,7 +692,7 @@ impl SettingsUi {
             }
             let rect = ui.max_rect();
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-            self.window(&mut child, library, settings, study, actions, tx, import);
+            self.window(&mut child, library, settings, study, actions, tx, import, install);
         });
         open
     }
@@ -705,6 +708,7 @@ impl SettingsUi {
         actions: &mut Vec<Action>,
         tx: &Sender<TaskResult>,
         import: &mut Option<(PathBuf, Option<String>)>,
+        install: &mut Installer,
     ) {
         let p = settings.theme.palette();
         let rect = ui.max_rect();
@@ -779,7 +783,7 @@ impl SettingsUi {
                             SettingsTab::Reading => reading(ui, library, settings, actions),
                             SettingsTab::Appearance => appearance(ui, settings, actions),
                             SettingsTab::Translations => {
-                                self.translations(ui, library, settings, actions, tx, import)
+                                self.translations(ui, library, settings, actions, tx, import, install)
                             }
                             SettingsTab::Shortcuts => self.shortcuts(ui, settings),
                             SettingsTab::Data => self.data(ui, library, settings, study, actions),
@@ -788,6 +792,7 @@ impl SettingsUi {
                     });
             },
         );
+        install.show_sheet(ui.ctx(), p);
     }
 
     /// Translations (frame 25): the default and parallel set, what's installed, importing a
@@ -801,6 +806,7 @@ impl SettingsUi {
         actions: &mut Vec<Action>,
         tx: &Sender<TaskResult>,
         import: &mut Option<(PathBuf, Option<String>)>,
+        install: &mut Installer,
     ) {
         let p = settings.theme.palette();
         let abbrev_of =
@@ -1090,6 +1096,8 @@ impl SettingsUi {
             ),
         );
         ui.add_space(24.0);
+
+        install.section(ui, p, library);
 
         // Online translations: the publishers' own APIs.
         group_title(ui, p, "Online translations");
@@ -1408,7 +1416,7 @@ fn first_line(body: &str) -> &str {
     body.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("")
 }
 
-fn group_title(ui: &mut Ui, p: &Palette, title: &str) {
+pub(crate) fn group_title(ui: &mut Ui, p: &Palette, title: &str) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
     ui.painter().text(r.left_center(), Align2::LEFT_CENTER, title, text::UI_STRONG.font(), p.ink);
     ui.add_space(8.0);
@@ -1416,7 +1424,7 @@ fn group_title(ui: &mut Ui, p: &Palette, title: &str) {
 
 /// A card of rows (`ds-14` form group): the surface colour with a hairline ring, radius 12; rows
 /// are at least 44 pt, separated by hairlines inset 16 pt.
-fn rows_card(ui: &mut Ui, p: &Palette, rows: &[f32], mut row: impl FnMut(&mut Ui, usize, Rect)) {
+pub(crate) fn rows_card(ui: &mut Ui, p: &Palette, rows: &[f32], mut row: impl FnMut(&mut Ui, usize, Rect)) {
     let width = ui.available_width();
     let height: f32 = rows.iter().sum::<f32>() + (rows.len().saturating_sub(1)) as f32;
     let (card, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
@@ -1434,7 +1442,7 @@ fn rows_card(ui: &mut Ui, p: &Palette, rows: &[f32], mut row: impl FnMut(&mut Ui
 }
 
 /// A row's label (13 pt) and optional detail (12 pt tertiary) at the row's left.
-fn row_label(ui: &Ui, p: &Palette, r: Rect, label: &str, detail: Option<&str>) {
+pub(crate) fn row_label(ui: &Ui, p: &Palette, r: Rect, label: &str, detail: Option<&str>) {
     let x = r.left() + 16.0;
     match detail {
         None => {
@@ -1979,7 +1987,7 @@ fn appearance(ui: &mut Ui, settings: &mut Settings, actions: &mut Vec<Action>) {
 }
 
 /// A note under a group: 12 pt tertiary, aligned with the group's caption.
-fn footnote(ui: &mut Ui, p: &Palette, note: &str) {
+pub(crate) fn footnote(ui: &mut Ui, p: &Palette, note: &str) {
     let width = ui.available_width() - 4.0;
     let mut job = LayoutJob::simple(note.into(), text::SMALL.font(), p.ink_3, width);
     job.sections[0].format.line_height = Some(16.0);
@@ -2116,10 +2124,11 @@ fn about(ui: &mut Ui, p: &Palette) {
             ("WEB", "Public domain · “World English Bible” is a trademark of eBible.org"),
             ("BSB", "Dedicated to the public domain, 2023"),
             ("ASV · YLT · DBY · WBS", "Public domain"),
+            ("KR38", "Public domain · Finnish, 1933/38"),
         ],
     );
     ui.add_space(8.0);
-    footnote(ui, p, "Source texts: eBible.org USFM editions, pinned by SHA-256.");
+    footnote(ui, p, "Source texts: eBible.org USFM editions and CrossWire’s KR38 module, pinned by SHA-256.");
     ui.add_space(24.0);
     group_title(ui, p, "Data");
     licences(

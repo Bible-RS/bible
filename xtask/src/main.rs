@@ -3,19 +3,21 @@
 //! Downloads the public-domain USFM sources pinned below from eBible.org (into `.sources/`),
 //! verifies their SHA-256, converts them with the same USFM importer users get, and writes
 //! `data/translations/<id>.bbl`. Set `XTASK_ACCEPT_UPDATED_SOURCES=1` to accept a newer upstream
-//! file (its new hash is printed so the pin can be updated). The sources of the data packs in
-//! `packs.rs` (ids `xrefs` and `strongs`, written to `data/packs/`) are pinned the same way.
+//! file (its new hash is printed so the pin can be updated). The SWORD modules in `sword.rs` come
+//! from CrossWire instead and are pinned the same way, as are the sources of the data packs in
+//! `packs.rs` (ids `xrefs` and `strongs`, written to `data/packs/`).
 
 mod packs;
 mod similar_eval;
+mod sword;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
-use bible_core::format;
 use bible_core::model::{Origin, TranslationBuilder, TranslationMeta};
 use bible_core::usfm;
+use bible_core::{Translation, format};
 use sha2::{Digest, Sha256};
 
 struct Source {
@@ -217,6 +219,9 @@ fn main() -> Result<()> {
             for s in selected(&args[1..]) {
                 fetch(&root, s)?;
             }
+            for s in sword::selected(&args[1..]) {
+                sword::fetch(&root, s)?;
+            }
             for p in packs::selected(&args[1..]) {
                 packs::fetch(&root, p)?;
             }
@@ -226,7 +231,7 @@ fn main() -> Result<()> {
             eprintln!(
                 "usage: cargo run -p xtask -- build-data [ids…] | fetch [ids…]\n\
                  | similar-eval [--display <id>] [--fuse <label,…>] <tsv|orig|bundled>…\n\
-                 ids: translations (kjv web bsb asv ylt dby wbs), data packs (xrefs strongs)"
+                 ids: translations (kjv web bsb asv ylt dby wbs kr38), data packs (xrefs strongs)"
             );
             std::process::exit(2)
         }
@@ -301,25 +306,32 @@ fn build_data(root: &Path, ids: &[String]) -> Result<()> {
             usfm::UsfmParser::new(&mut b).parse(&text)?;
         }
         let warnings = std::mem::take(&mut b.warnings);
-        let t = b.finish();
-        let bytes = format::encode(&t, 19)?;
-        let path = out_dir.join(format!("{}.bbl", s.id));
-        std::fs::write(&path, &bytes)?;
-        println!(
-            "{:<4} {:>6} verses  {:>5.2} MB text → {:>5.2} MB  ({} warnings){}",
-            s.abbrev,
-            t.verse_count(),
-            t.total_text_bytes() as f64 / 1e6,
-            bytes.len() as f64 / 1e6,
-            warnings.len(),
-            if t.meta.red_letters { "  red letters" } else { "" }
-        );
-        for w in warnings.iter().take(5) {
-            println!("      {w}");
-        }
+        write_translation(&out_dir, &b.finish(), &warnings)?;
+    }
+    for s in sword::selected(ids) {
+        let (t, warnings) = sword::build(root, s)?;
+        write_translation(&out_dir, &t, &warnings)?;
     }
     for p in packs::selected(ids) {
         packs::build(root, p)?;
+    }
+    Ok(())
+}
+
+fn write_translation(out_dir: &Path, t: &Translation, warnings: &[String]) -> Result<()> {
+    let bytes = format::encode(t, 19)?;
+    std::fs::write(out_dir.join(format!("{}.bbl", t.meta.id)), &bytes)?;
+    println!(
+        "{:<4} {:>6} verses  {:>5.2} MB text → {:>5.2} MB  ({} warnings){}",
+        t.meta.abbrev,
+        t.verse_count(),
+        t.total_text_bytes() as f64 / 1e6,
+        bytes.len() as f64 / 1e6,
+        warnings.len(),
+        if t.meta.red_letters { "  red letters" } else { "" }
+    );
+    for w in warnings.iter().take(5) {
+        println!("      {w}");
     }
     Ok(())
 }

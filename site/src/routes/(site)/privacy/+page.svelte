@@ -46,9 +46,9 @@
 	<p>
 		On iPhone and iPad, only through iCloud Drive, and only if you turn on Sync with iCloud. iCloud
 		Drive then uploads your study library and downloads changes from your other devices. The app
-		makes no network connections of its own, and the seven translations are inside it.
+		makes no network connections of its own, and the eight translations are inside it.
 	</p>
-	<p>The Mac app goes online for two things only:</p>
+	<p>The Mac app goes online for these only:</p>
 	<ul>
 		<li>
 			Checking for updates, which downloads the list of releases from GitHub. The request carries
@@ -59,6 +59,11 @@
 			asks that publisher's server directly for the chapters you open, with your API key where one
 			is needed. For API.Bible it also reports which passages were shown, with random identifiers,
 			as API.Bible's terms require. Each publisher's own privacy policy covers those requests.
+		</li>
+		<li>
+			Translations you install from CrossWire. Only when you press Install in Settings, or run
+			<code>bible-rs install kr92</code>, the app downloads that translation from CrossWire's
+			server. The request carries the app's version, and CrossWire sees your IP address.
 		</li>
 	</ul>
 

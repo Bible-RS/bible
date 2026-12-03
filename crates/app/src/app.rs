@@ -314,6 +314,8 @@ pub struct BibleApp {
     /// The Strong's data, read once for both of the panels above.
     pub strongs: crate::strongs_cli::Shared,
     settings_ui: Option<SettingsUi>,
+    /// Settings › Translations › Install from CrossWire; its jobs go on while Settings is closed.
+    pub install: crate::install_sheet::Installer,
     shortcuts_open: bool,
     shortcuts_overlay: crate::shortcuts_overlay::ShortcutsOverlay,
     /// The compact toolbar's More menu: open it next frame (demo), and its keyboard item.
@@ -458,6 +460,7 @@ impl BibleApp {
             originals: Default::default(),
             strongs: Default::default(),
             settings_ui: None,
+            install: Default::default(),
             shortcuts_open: false,
             shortcuts_overlay: Default::default(),
             open_more: false,
@@ -2623,6 +2626,9 @@ impl eframe::App for BibleApp {
             ctx.request_repaint();
         }
         self.poll_tasks(&ctx);
+        for id in self.install.poll(&ctx, &mut self.library, &self.data_dir) {
+            self.sidebar.reload_word_forms(&id);
+        }
         let mut actions = Vec::new();
         if let Some(probe) = &mut self.sidebar_probe
             && probe.begin(&ctx, frame_start)
@@ -2986,6 +2992,7 @@ impl eframe::App for BibleApp {
                 &mut actions,
                 &tx,
                 &mut import,
+                &mut self.install,
             );
             if let Some((path, key)) = import {
                 let mut sheet = crate::import_sheet::ImportSheet::with_path(path);
