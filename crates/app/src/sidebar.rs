@@ -133,17 +133,17 @@ pub struct Sidebar {
     /// Frames left to hold the source list at its top (scrolls already under way finish first).
     scroll_top: u8,
     pub query: String,
-    /// Whether the toolbar's search field has focus (arrow keys then move through results).
+    /// Whether the search palette's field has focus (arrow keys then move through results).
     pub field_focused: bool,
-    focus: bool,
     scope: Scope,
     results: Arc<Vec<u32>>,
     /// The result list laid out (headers and hits with their positions).
     entries: Arc<Vec<Entry>>,
     key: Option<(String, String, Scope, bool)>,
-    /// Results ordered with the current book first, and the book they were ordered for.
+    /// Results ordered with the current book first, and the book they were ordered for (`None`
+    /// in canonical order, which doesn't depend on the book being read).
     current_first: bool,
-    order_key: (bool, BookId),
+    order_key: Option<BookId>,
     /// Steps through the results asked for by the reader's navigator.
     pending_step: i32,
     elapsed: Duration,
@@ -175,13 +175,12 @@ impl Sidebar {
             scroll_top: 0,
             query: String::new(),
             field_focused: false,
-            focus: false,
             scope: Scope::All,
             results: Arc::new(Vec::new()),
             entries: Arc::new(Vec::new()),
             key: None,
             current_first: false,
-            order_key: (false, BookId(0)),
+            order_key: None,
             pending_step: 0,
             elapsed: Duration::ZERO,
             selected: 0,
@@ -190,18 +189,6 @@ impl Sidebar {
             activity: (0, Activity::default()),
             suggestion: None,
         }
-    }
-
-    pub fn focus_search(&mut self, q: Option<String>) {
-        self.focus = true;
-        if let Some(q) = q {
-            self.query = q;
-        }
-    }
-
-    /// Whether the toolbar's search field should take focus this frame.
-    pub fn take_focus(&mut self) -> bool {
-        std::mem::take(&mut self.focus)
     }
 
     /// Expands a study collection by name (`bookmarks`, `highlights`, `notes`), or starts
@@ -917,8 +904,66 @@ impl Sidebar {
         });
     }
 
-    /// Search results (frame 06 in the design): scope, book and whole-word filters, a count, then
-    /// the hits grouped by book with the matched phrase marked.
+    /// The search's filters (frame 06 in the design), shown in the search palette: the scope, the
+    /// book it narrows to (`here`, the book being read, is offered first) and whole words.
+    pub(crate) fn search_options(&mut self, ui: &mut Ui, p: &Palette, whole_words: &mut bool, here: BookId) {
+        let idx = match self.scope {
+            Scope::OldTestament => 1,
+            Scope::NewTestament => 2,
+            Scope::Book(b) if b >= FIRST_NT_BOOK => 2,
+            Scope::Book(_) => 1,
+            Scope::All => 0,
+        };
+        if let Some(i) = widgets::segmented(ui, p, &["Bible", "Old Testament", "New Testament"], idx) {
+            self.scope = [Scope::All, Scope::OldTestament, Scope::NewTestament][i];
+        }
+        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
+        let select = Rect::from_min_size(row.min, vec2(168.0, 32.0));
+        let label = match self.scope {
+            Scope::Book(b) => b.name().to_string(),
+            _ => "All books".into(),
+        };
+        let resp = select_field(ui, p, select, &label, "scope-book");
+        let testament = match self.scope {
+            Scope::OldTestament => Some(false),
+            Scope::NewTestament => Some(true),
+            _ => None,
+        };
+        let listed: Vec<BookId> =
+            BookId::all().filter(|b| testament.is_none_or(|nt| (*b >= FIRST_NT_BOOK) == nt)).collect();
+        let searchable: Vec<BookId> = BookId::all().collect();
+        let current = match self.scope {
+            Scope::Book(b) => Some(b),
+            _ => None,
+        };
+        let books = book_filter::Books {
+            current,
+            here: Some(here),
+            listed: &listed,
+            searchable: &searchable,
+            name: &|b: BookId| b.name().to_string(),
+            width: 200.0,
+        };
+        match book_filter::show(&resp, p, books) {
+            Some(book_filter::Pick::All) => {
+                self.scope = match testament {
+                    Some(false) => Scope::OldTestament,
+                    Some(true) => Scope::NewTestament,
+                    None => Scope::All,
+                };
+            }
+            Some(book_filter::Pick::Book(b)) => self.scope = Scope::Book(b),
+            None => {}
+        }
+        let check = Rect::from_min_size(pos2(select.right() + 16.0, row.center().y - 8.0), vec2(16.0, 16.0));
+        if widgets::checkbox(ui, p, check, *whole_words, "Whole words").clicked() {
+            *whole_words = !*whole_words;
+        }
+    }
+
+    /// Search results (frame 06 in the design): a count, then the hits grouped by book with the
+    /// matched phrase marked. The query and its filters are in the search palette
+    /// ([`crate::search_palette`]).
     #[allow(clippy::too_many_arguments)]
     fn search(
         &mut self,
@@ -938,8 +983,8 @@ impl Sidebar {
             return;
         };
         let mut jump_to: Option<u32> = None;
-        // The query lives in the toolbar's field; arrow keys and return drive the results, and the
-        // reader's result navigator steps through them.
+        // The query lives in the search palette's field; arrow keys and return there drive the
+        // results, and the reader's result navigator steps through them.
         let mut step = std::mem::take(&mut self.pending_step);
         if self.field_focused {
             ui.input_mut(|i| {
@@ -962,70 +1007,16 @@ impl Sidebar {
         }
 
         let book = location.0.book();
-        // The results panel's 4 pt top padding plus the controls' own 4.
+        // The results panel's 4 pt top padding plus the count's own 4.
         egui::Frame::NONE.inner_margin(egui::Margin { left: 8, right: 8, top: 8, bottom: 4 }).show(
             ui,
             |ui| {
                 ui.spacing_mut().item_spacing.y = 12.0;
-                let idx = match self.scope {
-                    Scope::OldTestament => 1,
-                    Scope::NewTestament => 2,
-                    Scope::Book(b) if b >= FIRST_NT_BOOK => 2,
-                    Scope::Book(_) => 1,
-                    Scope::All => 0,
-                };
-                if let Some(i) = widgets::segmented(ui, p, &["Bible", "Old Testament", "New Testament"], idx)
-                {
-                    self.scope = [Scope::All, Scope::OldTestament, Scope::NewTestament][i];
-                }
-                let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
-                let select = Rect::from_min_size(row.min, vec2(168.0, 32.0));
-                let label = match self.scope {
-                    Scope::Book(b) => b.name().to_string(),
-                    _ => "All books".into(),
-                };
-                let resp = select_field(ui, p, select, &label, "scope-book");
-                let testament = match self.scope {
-                    Scope::OldTestament => Some(false),
-                    Scope::NewTestament => Some(true),
-                    _ => None,
-                };
-                let listed: Vec<BookId> = BookId::all()
-                    .filter(|b| testament.is_none_or(|nt| (*b >= FIRST_NT_BOOK) == nt))
-                    .collect();
-                let searchable: Vec<BookId> = BookId::all().collect();
-                let current = match self.scope {
-                    Scope::Book(b) => Some(b),
-                    _ => None,
-                };
-                let books = book_filter::Books {
-                    current,
-                    here: Some(book),
-                    listed: &listed,
-                    searchable: &searchable,
-                    name: &|b: BookId| b.name().to_string(),
-                    width: 200.0,
-                };
-                match book_filter::show(&resp, p, books) {
-                    Some(book_filter::Pick::All) => {
-                        self.scope = match testament {
-                            Some(false) => Scope::OldTestament,
-                            Some(true) => Scope::NewTestament,
-                            None => Scope::All,
-                        };
-                    }
-                    Some(book_filter::Pick::Book(b)) => self.scope = Scope::Book(b),
-                    None => {}
-                }
-                let check =
-                    Rect::from_min_size(pos2(select.right() + 16.0, row.center().y - 8.0), vec2(16.0, 16.0));
-                if widgets::checkbox(ui, p, check, *whole_words, "Whole words").clicked() {
-                    *whole_words = !*whole_words;
-                }
-
                 // Run the search when its inputs change (well under a millisecond on the KJV).
                 let key = (self.query.clone(), translation.to_string(), self.scope, *whole_words);
-                if self.key.as_ref() != Some(&key) || self.order_key != (self.current_first, book) {
+                // Opening a result in another book reorders them only with this book first.
+                let order_key = self.current_first.then_some(book);
+                if self.key.as_ref() != Some(&key) || self.order_key != order_key {
                     let out = bible_core::search::run(&t, &self.query, self.scope, *whole_words);
                     let mut verses = out.verses;
                     if self.current_first {
@@ -1035,7 +1026,7 @@ impl Sidebar {
                     self.results = Arc::new(verses);
                     self.elapsed = out.elapsed;
                     self.key = Some(key);
-                    self.order_key = (self.current_first, book);
+                    self.order_key = order_key;
                     self.selected = 0;
                     let query = Query::parse(&self.query, *whole_words);
                     self.entries = Arc::new(result_entries(ui, &t, &self.results, &query));

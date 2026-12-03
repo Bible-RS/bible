@@ -20,6 +20,7 @@ use crate::palette::CommandPalette;
 use crate::panel::VersePanel;
 use crate::reader::layout::{Mode, Typography};
 use crate::reader::{Env, Reader};
+use crate::search_palette::SearchPalette;
 use crate::settings_ui::SettingsUi;
 use crate::sidebar::{BookGrouping, Sidebar};
 use crate::theme::{self, Theme};
@@ -305,6 +306,8 @@ pub struct BibleApp {
     motion_clock: f64,
     motion_step: f64,
     palette: Option<CommandPalette>,
+    /// ⌘F: the search field and its filters; the results stay in the sidebar.
+    search_palette: Option<SearchPalette>,
     pub panel: Option<VersePanel>,
     settings_ui: Option<SettingsUi>,
     shortcuts_open: bool,
@@ -446,6 +449,7 @@ impl BibleApp {
             motion_clock: 0.0,
             motion_step: 1.5 / 60.0,
             palette: None,
+            search_palette: None,
             panel: None,
             settings_ui: None,
             shortcuts_open: false,
@@ -578,6 +582,7 @@ impl BibleApp {
         // The book picker takes the single keys (arrows, return, escape) while it's open.
         let picker = crate::book_picker::is_open(ctx);
         let overlay = self.palette.is_some()
+            || self.search_palette.is_some()
             || self.settings_ui.is_some()
             || self.shortcuts_open
             || crate::updater::sheet_open();
@@ -971,11 +976,20 @@ impl BibleApp {
                 let id = self.settings.translation.clone();
                 self.reader.step_selection(&self.library, &id, -1);
             }
-            Action::OpenPalette => self.palette = Some(CommandPalette::default()),
+            // The two palettes take turns in the middle of the window.
+            Action::OpenPalette => {
+                self.search_palette = None;
+                self.sidebar.field_focused = false;
+                self.palette = Some(CommandPalette::default());
+            }
             Action::OpenSearch(q) => {
                 self.settings.sidebar_open = true;
                 self.settings.sidebar_tab = SidebarTab::Search;
-                self.sidebar.focus_search(q);
+                if let Some(q) = q {
+                    self.sidebar.query = q;
+                }
+                self.palette = None;
+                self.search_palette.get_or_insert_default().refocus();
             }
             Action::ToggleSidebar => self.settings.sidebar_open = !self.settings.sidebar_open,
             Action::SidebarTab(t) => {
@@ -1168,7 +1182,11 @@ impl BibleApp {
                 }
             }
             "select" => self.reader.set_selection(verse()),
-            "palette" => self.palette = Some(CommandPalette::with_query(arg)),
+            "palette" => {
+                self.search_palette = None;
+                self.sidebar.field_focused = false;
+                self.palette = Some(CommandPalette::with_query(arg));
+            }
             "search" => actions.push(Action::OpenSearch(Some(arg.to_string()))),
             "step" => actions.push(Action::SearchStep(arg.parse().unwrap_or(1))),
             "note" => actions.extend(verse().map(Action::EditNote)),
@@ -1539,13 +1557,10 @@ impl BibleApp {
 
     /// The toolbar over the reading area (`ds-06` in the design): back/forward (after the
     /// sidebar toggle when the sidebar is hidden), the location and translation pickers centred,
-    /// view tools and the search field at the end. Every control is a glass capsule centred on
+    /// view tools and Search at the end. Every control is a glass capsule centred on
     /// the traffic lights' line; once text scrolls beneath, the bar takes the toolbar material.
     fn toolbar(&mut self, ui: &mut Ui, main: egui::Rect, material: f32, actions: &mut Vec<Action>) {
-        use theme::metrics::{
-            BUTTON_WIDTH, CAPSULE_HEIGHT, GROUP_GAP, LEADING_INSET, SEARCH_FIELD_WIDTH,
-            SEARCH_FIELD_WIDTH_COMPACT, TRAILING_INSET,
-        };
+        use theme::metrics::{BUTTON_WIDTH, CAPSULE_HEIGHT, GROUP_GAP, LEADING_INSET, TRAILING_INSET};
         use widgets::CapsuleButton;
         let p = self.settings.theme.palette();
         let bar = egui::Rect::from_min_size(main.min, vec2(main.width(), self.chrome.height));
@@ -1624,72 +1639,24 @@ impl BibleApp {
             return;
         }
 
-        // Trailing: view tools, then the search field. A compact window folds both into one
-        // capsule, Search and More (frame 34), and shows the narrower field while searching.
-        // Judged at the width the bar is heading for, so a sliding sidebar switches it at once
-        // rather than halfway.
+        // Trailing: view tools, then Search, which opens the search palette (lit while a search is
+        // on). A compact window folds them into one capsule, Search and More (frame 34). Judged at
+        // the width the bar is heading for, so a sliding sidebar switches it at once rather than
+        // halfway.
         let compact = bar.width() + extent * (open - self.sidebar_motion.target()) < COMPACT_TOOLBAR;
-        let focus_field = self.sidebar.take_focus();
-        let show_field = !compact || focus_field || self.sidebar.searching() || self.sidebar.field_focused;
+        let search_tooltip = format!("Search ({})", self.shortcut_label("search"));
+        let search = || CapsuleButton {
+            tooltip: &search_tooltip,
+            enabled: true,
+            on: self.sidebar.searching(),
+            icon: crate::icons::search_thin,
+        };
         let trailing_left;
         // What the text popover hangs from, and whether clicking it toggles the popover.
-        let mut text_anchor: Option<(egui::Response, bool)> = None;
-        if show_field {
-            let w = if compact { SEARCH_FIELD_WIDTH_COMPACT } else { SEARCH_FIELD_WIDTH };
-            let search = egui::Rect::from_min_size(
-                egui::pos2(bar.right() - TRAILING_INSET - w, cy - CAPSULE_HEIGHT / 2.0),
-                vec2(w, CAPSULE_HEIGHT),
-            );
-            trailing_left = if compact {
-                search.left()
-            } else {
-                let tools = [
-                    CapsuleButton {
-                        tooltip: "Parallel translations (⌘⇧P)",
-                        enabled: true,
-                        on: self.settings.parallel_on,
-                        icon: crate::icons::columns,
-                    },
-                    CapsuleButton {
-                        tooltip: "Text & layout (⌘T)",
-                        enabled: true,
-                        on: false,
-                        icon: crate::icons::text_size,
-                    },
-                ];
-                let tools_left = search.left() - GROUP_GAP - 2.0 * BUTTON_WIDTH;
-                let (tools_rect, resp) =
-                    widgets::button_capsule(ui, p, tools_left, cy, BUTTON_WIDTH, false, &tools);
-                if resp[0].clicked() {
-                    actions.push(Action::ToggleParallel);
-                }
-                text_anchor = Some((resp[1].clone(), true));
-                items.push(tools_rect);
-                tools_rect.left()
-            };
-            let field_id = Id::unique("toolbar-search");
-            let (field, cleared) =
-                widgets::search_field(ui, search, p, &mut self.sidebar.query, "Search", field_id);
-            if focus_field {
-                field.request_focus();
-            }
-            if field.changed() && self.sidebar.searching() {
-                self.settings.sidebar_open = true;
-            }
-            if cleared || (field.has_focus() && ui.input(|i| i.key_pressed(Key::Escape))) {
-                self.sidebar.query.clear();
-                field.surrender_focus();
-            }
-            self.sidebar.field_focused = field.has_focus();
-            items.push(search);
-        } else {
+        let text_anchor: (egui::Response, bool);
+        if compact {
             let buttons = [
-                CapsuleButton {
-                    tooltip: "Search (⌘F)",
-                    enabled: true,
-                    on: false,
-                    icon: crate::icons::search_thin,
-                },
+                search(),
                 CapsuleButton { tooltip: "More", enabled: true, on: false, icon: crate::icons::ellipsis },
             ];
             let left = bar.right() - TRAILING_INSET - 2.0 * BUTTON_WIDTH;
@@ -1705,21 +1672,51 @@ impl BibleApp {
                 crate::icons::ellipsis(ui.painter(), icon, p.ink);
             }
             self.more_menu(ui, &resp[1], actions);
-            text_anchor = Some((resp[1].clone(), false));
+            text_anchor = (resp[1].clone(), false);
             trailing_left = r.left();
             items.push(r);
+        } else {
+            let search_left = bar.right() - TRAILING_INSET - BUTTON_WIDTH;
+            let (search_rect, resp) =
+                widgets::button_capsule(ui, p, search_left, cy, BUTTON_WIDTH, false, &[search()]);
+            if resp[0].clicked() {
+                actions.push(Action::OpenSearch(None));
+            }
+            items.push(search_rect);
+            let tools = [
+                CapsuleButton {
+                    tooltip: "Parallel translations (⌘⇧P)",
+                    enabled: true,
+                    on: self.settings.parallel_on,
+                    icon: crate::icons::columns,
+                },
+                CapsuleButton {
+                    tooltip: "Text & layout (⌘T)",
+                    enabled: true,
+                    on: false,
+                    icon: crate::icons::text_size,
+                },
+            ];
+            let tools_left = search_left - GROUP_GAP - 2.0 * BUTTON_WIDTH;
+            let (tools_rect, resp) =
+                widgets::button_capsule(ui, p, tools_left, cy, BUTTON_WIDTH, false, &tools);
+            if resp[0].clicked() {
+                actions.push(Action::ToggleParallel);
+            }
+            text_anchor = (resp[1].clone(), true);
+            items.push(tools_rect);
+            trailing_left = tools_rect.left();
         }
-        if let Some((anchor, toggles)) = text_anchor {
-            let open = (toggles && anchor.clicked()).then_some(egui::SetOpenCommand::Toggle);
-            egui::Popup::menu(&anchor)
-                .id(Id::unique(TEXT_POPUP))
-                .open_memory(open)
-                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                .show(|ui| {
-                    ui.set_min_width(250.0);
-                    crate::settings_ui::quick_text_settings(ui, &mut self.settings, actions);
-                });
-        }
+        let (anchor, toggles) = text_anchor;
+        let toggle = (toggles && anchor.clicked()).then_some(egui::SetOpenCommand::Toggle);
+        egui::Popup::menu(&anchor)
+            .id(Id::unique(TEXT_POPUP))
+            .open_memory(toggle)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                ui.set_min_width(250.0);
+                crate::settings_ui::quick_text_settings(ui, &mut self.settings, actions);
+            });
 
         // Principal: location and translation in one capsule, centred between the bar's paddings
         // unless that would collide with the groups at either end.
@@ -2001,17 +1998,20 @@ impl BibleApp {
         self.toolbar_items.push(r);
     }
 
+    /// A bindable shortcut's keys as currently bound ("⌘F"), for menus and tooltips.
+    fn shortcut_label(&self, id: &str) -> String {
+        crate::keymap::ALL
+            .iter()
+            .find(|s| s.id == id)
+            .map(|s| crate::keymap::caps_label(&crate::keymap::keycaps(s, &self.settings.shortcuts)))
+            .unwrap_or_default()
+    }
+
     /// The compact toolbar's More menu (frame 34): the view tools, the sidebar and focus mode,
     /// with their shortcuts as currently bound.
     fn more_menu(&mut self, ui: &mut Ui, more: &egui::Response, actions: &mut Vec<Action>) {
         let p = self.settings.theme.palette();
-        let chord = |id: &str| {
-            crate::keymap::ALL
-                .iter()
-                .find(|s| s.id == id)
-                .map(|s| crate::keymap::caps_label(&crate::keymap::keycaps(s, &self.settings.shortcuts)))
-                .unwrap_or_default()
-        };
+        let chord = |id: &str| self.shortcut_label(id);
         let sidebar = if self.settings.sidebar_open { "Hide Sidebar" } else { "Show Sidebar" };
         let items: [Option<(widgets::IconFn, &str, String, Action)>; 5] = [
             Some((crate::icons::columns, "Parallel Translations", chord("parallel"), Action::ToggleParallel)),
@@ -2131,6 +2131,7 @@ impl BibleApp {
         });
         let covered = over_page
             || self.palette.is_some()
+            || self.search_palette.is_some()
             || self.shortcuts_open
             || self.import_sheet.is_some()
             || self.share_sheet.is_some()
@@ -2298,7 +2299,7 @@ impl BibleApp {
     }
 }
 
-/// Below this toolbar width the view tools and the search field fold into one capsule.
+/// Below this toolbar width the view tools and Search fold into one capsule.
 const COMPACT_TOOLBAR: f32 = 760.0;
 
 /// The text & layout popover and the compact toolbar's More menu.
@@ -2751,7 +2752,8 @@ impl eframe::App for BibleApp {
             // Bands under the toolbar: the parallel columns' heads, a search's result navigator.
             let heads = if cols.len() > 1 { COLUMN_HEADS } else { 0.0 };
             let band = heads + if searching { SEARCH_BAND } else { 0.0 };
-            let keyboard = !ctx.egui_wants_keyboard_input() && self.palette.is_none();
+            let keyboard =
+                !ctx.egui_wants_keyboard_input() && self.palette.is_none() && self.search_palette.is_none();
             // Focus mode: two points larger, 36 pt lines at 22, a 680 pt measure, a quiet head
             // 12 pt under where the toolbar would be.
             let focus_typo;
@@ -2890,6 +2892,12 @@ impl eframe::App for BibleApp {
             let close = pal.show(&ctx, &self.library, &self.study, &self.settings, &mut actions);
             if close {
                 self.palette = None;
+            }
+        }
+        if let Some(search) = &mut self.search_palette {
+            let here = self.reader.location.0.book();
+            if search.show(&ctx, &mut self.sidebar, &mut self.settings, self.main_area, here) {
+                self.search_palette = None;
             }
         }
         if let Some(s) = &mut self.settings_ui {

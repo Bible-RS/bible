@@ -16,10 +16,12 @@ use crate::icons;
 use crate::theme::{self, Palette, Theme, text};
 use crate::widgets;
 
-const WIDTH: f32 = 600.0;
-const TOP: f32 = 96.0;
-const QUERY_H: f32 = 56.0;
-const FOOTER_H: f32 = 40.0;
+/// The panel's width, how far below the window's top it opens, and its query row's and footer's
+/// heights (shared with the search palette).
+pub(crate) const WIDTH: f32 = 600.0;
+pub(crate) const TOP: f32 = 96.0;
+pub(crate) const QUERY_H: f32 = 56.0;
+pub(crate) const FOOTER_H: f32 = 40.0;
 
 #[derive(Default)]
 pub struct CommandPalette {
@@ -488,31 +490,38 @@ impl CommandPalette {
 
                 // Footer: key hints.
                 let (foot, _) = ui.allocate_exact_size(vec2(width, FOOTER_H), Sense::hover());
-                let painter = ui.painter().with_clip_rect(total);
-                painter.rect_filled(
+                paint_footer(
+                    &ui.painter().with_clip_rect(total),
+                    p,
                     foot,
-                    egui::CornerRadius { nw: 0, ne: 0, sw: radius as u8, se: radius as u8 },
-                    p.fill,
-                );
-                painter.hline(foot.x_range(), foot.top() + 0.5, Stroke::new(1.0, p.separator));
-                let mut x = foot.left() + 16.0;
-                for (key, label) in [("↑↓", "Move"), ("↵", "Open"), ("⌘↵", "Open in parallel")] {
-                    let k = widgets::keycap(&painter, p, x, foot.center().y, key);
-                    let g = painter.layout_no_wrap(label.into(), text::SMALL.font(), p.ink_3);
-                    let w = g.size().x;
-                    painter.galley(pos2(k.right() + 6.0, foot.center().y - g.size().y / 2.0), g, p.ink_3);
-                    x = k.right() + 6.0 + w + 16.0;
-                }
-                painter.text(
-                    pos2(foot.right() - 16.0, foot.center().y),
-                    Align2::RIGHT_CENTER,
+                    &[("↑↓", "Move"), ("↵", "Open"), ("⌘↵", "Open in parallel")],
                     "Type a reference, book or command",
-                    text::SMALL.font(),
-                    p.ink_3,
                 );
             });
         close
     }
+}
+
+/// A palette's footer along the bottom of its panel: key hints from the left, a note at the right.
+pub(crate) fn paint_footer(painter: &Painter, p: &Palette, foot: Rect, hints: &[(&str, &str)], note: &str) {
+    let radius = theme::radius::LG as u8;
+    painter.rect_filled(foot, egui::CornerRadius { nw: 0, ne: 0, sw: radius, se: radius }, p.fill);
+    painter.hline(foot.x_range(), foot.top() + 0.5, Stroke::new(1.0, p.separator));
+    let mut x = foot.left() + 16.0;
+    for (key, label) in hints {
+        let k = widgets::keycap(painter, p, x, foot.center().y, key);
+        let g = painter.layout_no_wrap(label.to_string(), text::SMALL.font(), p.ink_3);
+        let w = g.size().x;
+        painter.galley(pos2(k.right() + 6.0, foot.center().y - g.size().y / 2.0), g, p.ink_3);
+        x = k.right() + 6.0 + w + 16.0;
+    }
+    painter.text(
+        pos2(foot.right() - 16.0, foot.center().y),
+        Align2::RIGHT_CENTER,
+        note,
+        text::SMALL.font(),
+        p.ink_3,
+    );
 }
 
 fn command(icon: IconFn, title: String, keys: Vec<&'static str>, action: Action) -> Item {
