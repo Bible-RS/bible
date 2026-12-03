@@ -194,7 +194,8 @@ export function bibleSections(): any;
 export function books(): any;
 
 /**
- * The bundled translations' ids, in the order they're offered.
+ * The bundled translations' ids, in the order they're offered. The Finnish KR38 is left out: the
+ * site's pages are in English.
  */
 export function bundledTranslations(): string[];
 
