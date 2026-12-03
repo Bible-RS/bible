@@ -21,8 +21,8 @@ typeset, searchable as you type, with highlights, notes and bookmarks kept on yo
 - **Keyboard-first.** ⌘K jumps anywhere (`jn 3:16`, `Rom 8`, `1co13`, even `revalation 21`),
   ← → turn chapters, ⌘F searches, ⌘[ ⌘] go back and forward, 1–6 highlight.
 - **Yours.** Highlights, notes and bookmarks live in a local SQLite file and export to JSON or
-  Markdown. No accounts, no feeds, no network unless you ask for it: an online translation or an
-  install from CrossWire.
+  Markdown. No accounts, no feeds, and no network beyond update checks and what you ask for: an
+  online translation, an install from CrossWire or a search by meaning.
 
 <table>
 <tr>

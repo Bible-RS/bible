@@ -9,7 +9,7 @@
 //! `BIBLE_RS_SHOT_CLICKS` and `BIBLE_RS_SHOT_HOVER` (points, `x,y`) click and point after the
 //! demo steps, for states only the pointer reaches, such as an open menu.
 //! `BIBLE_RS_SHOT_SCRIPT` then runs steps in order, `;` apart: `click:x,y`, `shift-click:x,y`,
-//! `hover:x,y`, `drag:x,y>x,y` and `key:1`. A point can also be a place in the chapter being
+//! `hover:x,y`, `drag:x,y>x,y`, `key:1` and `wait:<ms>`. A point can also be a place in the chapter being
 //! read, `verse.char`: `drag:16.4>16.26` drags from char 4 of verse 16 to char 26. Each step
 //! prints the points it used.
 //! `BIBLE_RS_SHOT_PAUSE_MS` waits that long after each frame, so chapters of an online translation
@@ -246,6 +246,14 @@ fn run_step(harness: &mut Harness<'_, BibleApp>, step: &str) {
             };
             eprintln!("{step} → drag:{}>{}", at(a), at(b));
             drag(harness, a, b);
+        }
+        // `wait:<ms>`: frames for that long, for replies from a thread or another program.
+        "wait" => {
+            let until = Instant::now() + Duration::from_millis(arg.trim().parse().unwrap_or(0));
+            while Instant::now() < until {
+                harness.step();
+                std::thread::sleep(Duration::from_millis(50));
+            }
         }
         "key" => match egui::Key::from_name(arg.trim()) {
             Some(key) => {
