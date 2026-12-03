@@ -2,8 +2,7 @@
 	Settings › About (settings_ui.rs `about`): the app, the translations' and fonts' licences.
 -->
 <script lang="ts">
-	import { resolve } from '$app/paths';
-	import { REPO_URL } from '#lib/config.js';
+	import { DOWNLOAD_URL, REPO_URL } from '#lib/config.js';
 	import { AppIcon, Icon } from '../ui';
 
 	const TRANSLATIONS = [
@@ -24,7 +23,7 @@
 	<p class="version">Web reader · works offline</p>
 	<p class="tagline">A very fast Bible reader, in the browser and on the Mac.</p>
 	<div class="actions">
-		<a class="button-link secondary" href={resolve('/download')} data-sveltekit-reload>Get the Mac App</a>
+		<a class="button-link secondary" href={DOWNLOAD_URL}>Get the Mac App</a>
 		<a class="button-link ghost" href="{REPO_URL}/releases" target="_blank" rel="noopener">
 			Release Notes<Icon name="external" size={16} heavy />
 		</a>

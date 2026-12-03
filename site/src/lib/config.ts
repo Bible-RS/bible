@@ -1,7 +1,6 @@
 /**
- * Single source of truth for the download target and version shown on the page.
- * The page's buttons point at /download, which 302-redirects to DOWNLOAD_URL,
- * so the target can be changed here without touching the page.
+ * Single source of truth for the download target and the version the site shows.
+ * Every download button links straight to DOWNLOAD_URL, so the target changes here alone.
  */
 export const VERSION = '0.2.0';
 
@@ -18,7 +17,10 @@ export const NAME = 'Bible';
 export const SITE_NAME = 'Simply My Bible';
 export const REPO_URL = 'https://github.com/michaelshimeles/bible';
 
-/** The DMG on the latest GitHub release. */
+/**
+ * The DMG on the latest GitHub release. The download buttons link here, so a click starts the
+ * download and GitHub counts it (DownloadCount.svelte). /download is a page about it.
+ */
 export const DOWNLOAD_URL = `${REPO_URL}/releases/latest/download/bible-rs-universal.dmg`;
 
 /**

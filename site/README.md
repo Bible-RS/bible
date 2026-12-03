@@ -1,18 +1,18 @@
 # Bible site (SvelteKit)
 
-The landing page, privacy and support pages (`src/routes/(site)`), and the web reader at `/read`.
+The landing page, download, privacy and support pages (`src/routes/(site)`), and the web reader at `/read`.
 
 ## Landing page
 
 - Download target + version: `src/lib/config.ts` (`DOWNLOAD_URL`, `VERSION`, `SITE_URL`).
 - Names: `NAME` ("Bible") is the apps' name, in the headings and links that name them. `SITE_NAME` ("Simply My Bible") is the website's. Every page's title ends with it, and it is `og:site_name` and the WebSite's name in the JSON-LD.
-- `/download` returns a 302 to `DOWNLOAD_URL` (serverless function); the page itself is prerendered.
+- `/download` is the download page (`src/routes/(site)/download`, prerendered): what the Mac app needs, how to install it, and the download button. Every download button (`src/lib/Actions.svelte`, the nav's and the reader's Settings › About) links straight to `DOWNLOAD_URL`, so a click starts the download.
 - Page metadata (title, canonical, Open Graph, Twitter, JSON-LD) lives in `src/routes/(site)/+page.svelte` and is built from `SITE_URL`. `static/robots.txt` repeats the origin.
 - `/sitemap.xml` is a sitemap index of the files under `/sitemaps/` (`src/lib/read/seo/sitemap.ts`): the site's pages with the translations' and books' pages, each translation's chapters, the verse pages (in files of at most 40,000 URLs) and the topics' index and pages. Every entry's `lastmod` is the build's date.
 - The demo under the hero is drawn in HTML, not recorded: `src/lib/demo/script.ts` is its timeline (chapters, captions, sound cues), `Scene.svelte` renders one moment of it, `Showcase.svelte` adds the controls and `sound.ts` synthesises the clicks with Web Audio.
 - The feature cards are in `src/lib/cards/`, built from the app's UI pieces in `src/lib/app/` and the app's colours in `src/app.css` (`.app`).
 - Scripture shown on the site lives in `src/lib/scripture.ts`. Use only public-domain text (KJV, WEB, BSB and the other built-in translations), never the online ones.
-- Fonts: system fonts for the UI, and Literata for scripture, self-hosted from `static/fonts` (OFL). The only other origin the site loads from is the GitHub API, for the download count under the hero's button (`src/lib/DownloadCount.svelte`).
+- Fonts: system fonts for the UI, and Literata for scripture, self-hosted from `static/fonts` (OFL). The only other origin the site loads from is the GitHub API, for the download count under the hero's button and on `/download` (`src/lib/DownloadCount.svelte`).
 - Share image: `static/og.jpg` (1200x630) is rendered from `scripts/og/og.html`. Edit the template, then run `sh scripts/og.sh` (macOS, needs Google Chrome).
 
 ## Reader (`/read`)

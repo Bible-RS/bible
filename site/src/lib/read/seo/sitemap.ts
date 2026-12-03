@@ -39,6 +39,7 @@ async function list(): Promise<Sitemap[]> {
 				'/read',
 				'/privacy',
 				'/support',
+				'/download',
 				'/ark-of-the-covenant',
 				...c.bundled.map(translationPath),
 				...bookPages(c).map(({ translation, book }) => bookPath(translation, book))

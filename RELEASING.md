@@ -100,7 +100,7 @@ Cargo package, the command-line binary and the release file names keep the name 
    The app installs only an installer whose SHA-256 matches GitHub's digest for the file and this
    checksum list (WINDOWS.md, "Updates").
 
-The website's Download button (`simplymybible.com/download`) redirects to
+The website's download buttons, the one on `simplymybible.com/download` among them, link to
 `https://github.com/michaelshimeles/bible/releases/latest/download/bible-rs-universal.dmg`, and
 installed copies read
 `https://github.com/michaelshimeles/bible/releases/latest/download/appcast.xml`. GitHub serves

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import Actions from '#lib/Actions.svelte';
 	import DownloadCount from '#lib/DownloadCount.svelte';
 	import Footer from '#lib/Footer.svelte';
 	import Nav from '#lib/Nav.svelte';
@@ -9,7 +9,7 @@
 	import StudyCard from '#lib/cards/StudyCard.svelte';
 	import ThemesCard from '#lib/cards/ThemesCard.svelte';
 	import TypesetCard from '#lib/cards/TypesetCard.svelte';
-	import { ARCH, MIN_MACOS, NAME, REPO_URL, SITE_NAME, SITE_URL, VERSION } from '#lib/config.js';
+	import { ARCH, DOWNLOAD_URL, MIN_MACOS, NAME, REPO_URL, SITE_NAME, SITE_URL, VERSION } from '#lib/config.js';
 	import Showcase from '#lib/demo/Showcase.svelte';
 	import { Player } from '#lib/demo/player.svelte.js';
 	import { play } from '#lib/demo/sound.js';
@@ -32,7 +32,7 @@
 		operatingSystem: 'macOS',
 		applicationCategory: 'ReferenceApplication',
 		offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
-		downloadUrl: `${SITE_URL}/download`,
+		downloadUrl: DOWNLOAD_URL,
 		softwareVersion: VERSION
 	}).replaceAll('<', '\\u003c');
 	// A literal closing tag here would end this <script> block.
@@ -116,31 +116,6 @@
 	{@html jsonLd}
 </svelte:head>
 
-{#snippet apple()}
-	<svg viewBox="0 0 17 21" aria-hidden="true">
-		<path
-			d="M11.2 4.3c.6-.8 1-1.8.9-2.8-.9 0-2 .6-2.6 1.4-.6.7-1.1 1.7-.9 2.7 1 .1 2-.5 2.6-1.3zM12.1 5.8c-1.4-.1-2.7.8-3.3.8-.7 0-1.7-.8-2.9-.8C4.4 5.9 3 6.8 2.2 8.1c-1.6 2.7-.4 6.8 1.1 9 .8 1.1 1.7 2.3 2.8 2.3 1.1 0 1.6-.7 2.9-.7 1.4 0 1.8.7 2.9.7 1.2 0 2-1.1 2.7-2.2.9-1.3 1.2-2.5 1.2-2.6 0 0-2.4-.9-2.4-3.6 0-2.2 1.8-3.3 1.9-3.4-1-1.5-2.6-1.7-3.2-1.7z"
-		/>
-	</svg>
-{/snippet}
-
-<!-- hooks.server.ts sets up the reader's page on the server, so links to it need a full page load. -->
-{#snippet actions()}
-	<div class="actions">
-		<a class="download" href={resolve('/download')} data-sveltekit-reload>
-			{@render apple()}
-			Download for macOS
-		</a>
-		<a class="web" href={resolve('/read')} data-sveltekit-reload>
-			<svg viewBox="0 0 16 16" aria-hidden="true">
-				<circle cx="8" cy="8" r="6.5" />
-				<path d="M1.5 8h13M8 1.5c-1.8 1.7-2.8 4-2.8 6.5s1 4.8 2.8 6.5M8 1.5c1.8 1.7 2.8 4 2.8 6.5s-1 4.8-2.8 6.5" />
-			</svg>
-			Read on the web
-		</a>
-	</div>
-{/snippet}
-
 {#snippet soon()}
 	<span class="soon">
 		<svg viewBox="0 0 12 16" aria-hidden="true">
@@ -188,7 +163,7 @@
 			Type a reference, press Return, and the passage is already there.
 		</p>
 		<div class="cta">
-			{@render actions()}
+			<Actions />
 			<p class="meta">
 				Free · Version {VERSION} · {ARCH} · macOS {MIN_MACOS} or later<DownloadCount repo={REPO_URL} />
 			</p>
@@ -243,7 +218,7 @@
 		<div class="intro" {@attach reveal}>
 			<h2 id="install-title">Install</h2>
 			<p>Free. macOS {MIN_MACOS} or later on {ARCH}, or in your browser.</p>
-			{@render actions()}
+			<Actions />
 			{@render soon()}
 		</div>
 	</section>
@@ -310,90 +285,6 @@
 		align-items: center;
 		gap: 16px;
 		margin-top: 32px;
-	}
-
-	.actions {
-		--solid-edge: 0 10px 30px rgba(255, 255, 255, 0.07);
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: center;
-		gap: 12px;
-	}
-
-	:global(:root[data-theme='light']) .actions {
-		--solid-edge: 0 10px 30px rgba(0, 0, 0, 0.14);
-	}
-
-	/* The Mac download leads and the web version follows as the raised button. */
-	.download {
-		--fill: var(--solid);
-		--fill-hover: var(--solid-hover);
-		--ink: var(--on-solid);
-		--edge: var(--solid-edge);
-	}
-
-	.web {
-		--fill: var(--raised);
-		--fill-hover: var(--raised), color-mix(in srgb, var(--fg) 8%, transparent);
-		--ink: var(--fg);
-		--edge: var(--raised-edge);
-	}
-
-	.download,
-	.web {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		gap: 9px;
-		padding: 13px 22px 13px 20px;
-		border-radius: 999px;
-		background: var(--fill);
-		box-shadow: var(--edge);
-		color: var(--ink);
-		font: 600 15px/18px var(--sans);
-		text-decoration: none;
-		transition:
-			scale 0.2s,
-			background-color 0.2s;
-	}
-
-	.download:hover,
-	.web:hover {
-		background: var(--fill-hover);
-		scale: 1.03;
-	}
-
-	.download svg {
-		width: 15px;
-		height: 18px;
-		fill: currentColor;
-	}
-
-	.web svg {
-		width: 16px;
-		height: 16px;
-		fill: none;
-		stroke: currentColor;
-		stroke-width: 1.3;
-		stroke-linecap: round;
-	}
-
-	/* Phones and tablets can't run the Mac app, so there the web version leads. */
-	@media (max-width: 640px), (hover: none) and (pointer: coarse) {
-		.web {
-			order: -1;
-			--fill: var(--solid);
-			--fill-hover: var(--solid-hover);
-			--ink: var(--on-solid);
-			--edge: var(--solid-edge);
-		}
-
-		.download {
-			--fill: var(--raised);
-			--fill-hover: var(--raised), color-mix(in srgb, var(--fg) 8%, transparent);
-			--ink: var(--fg);
-			--edge: var(--raised-edge);
-		}
 	}
 
 	.soon {
@@ -534,7 +425,7 @@
 		max-width: none;
 	}
 
-	.intro .actions {
+	.intro :global(.actions) {
 		justify-content: flex-start;
 		margin-top: 22px;
 	}
@@ -655,11 +546,6 @@
 
 		.lede br {
 			display: none;
-		}
-
-		.actions {
-			flex-direction: column;
-			width: min(100%, 300px);
 		}
 
 		.showcase {

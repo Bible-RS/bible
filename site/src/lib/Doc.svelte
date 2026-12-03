@@ -62,7 +62,8 @@
 		margin: 0 0 12px;
 	}
 
-	.doc :global(ul) {
+	.doc :global(ul),
+	.doc :global(ol) {
 		margin: 0 0 12px;
 		padding-left: 20px;
 	}

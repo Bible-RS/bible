@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { NAME, REPO_URL } from './config.js';
+	import { DOWNLOAD_URL, NAME, REPO_URL } from './config.js';
 	import { theme } from './theme.svelte.js';
 
 	/** `ontoggle` runs after the theme changes, so the demo can click when its sound is on. */
@@ -35,7 +35,7 @@
 					/>
 				</svg>
 			</button>
-			<a class="pill mac" href={resolve('/download')} data-sveltekit-reload>Download</a>
+			<a class="pill mac" href={DOWNLOAD_URL}>Download</a>
 			<a class="pill web" href={resolve('/read')} data-sveltekit-reload>Read online</a>
 		</div>
 	</div>
