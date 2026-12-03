@@ -2,7 +2,7 @@
 import vercel from '@sveltejs/adapter-vercel';
 import type { Adapter } from '@sveltejs/kit';
 import { sveltekit } from '@sveltejs/kit/vite';
-import { defineConfig, type Plugin, searchForWorkspaceRoot } from 'vite';
+import { defineConfig, loadEnv, type Plugin, searchForWorkspaceRoot } from 'vite';
 import { addHeaders, compactRoutes, serveOldAddress } from './scripts/vercel-routes.js';
 
 /**
@@ -12,6 +12,8 @@ import { addHeaders, compactRoutes, serveOldAddress } from './scripts/vercel-rou
  * __VIEWER_FILES__.
  */
 const VIEWER = /\/node_modules\/three\/|\/src\/lib\/objects\/(scene|cherub)\.ts$|\/src\/lib\/objects\/Viewer\.svelte$|\/src\/routes\/ark-of-the-covenant\//;
+/** posthog-js (src/lib/posthog.ts), left out the same way: analytics is no use offline. */
+const POSTHOG = /\/node_modules\/posthog-js\//;
 
 function viewerFiles(): Plugin {
 	let files: string[] = [];
@@ -20,7 +22,7 @@ function viewerFiles(): Plugin {
 		generateBundle(_, bundle) {
 			if (this.environment.name !== 'client') return;
 			files = Object.values(bundle).flatMap((f) =>
-				f.type === 'chunk' && f.moduleIds.some((id) => VIEWER.test(id))
+				f.type === 'chunk' && f.moduleIds.some((id) => VIEWER.test(id) || POSTHOG.test(id))
 					? [f.fileName, ...(f.viteMetadata?.importedCss ?? [])]
 					: []
 			);
@@ -28,6 +30,22 @@ function viewerFiles(): Plugin {
 		transform(code) {
 			if (this.environment.name !== 'serviceWorker' || !code.includes('__VIEWER_FILES__')) return;
 			return code.replaceAll('__VIEWER_FILES__', JSON.stringify(files));
+		}
+	};
+}
+
+/**
+ * `__POSTHOG__`: whether this is a build (not the dev server) with PostHog's key (src/env.ts), as a
+ * literal. When it's false the root layout's `import('posthog-js')` goes, chunk and all. Testing
+ * the key from `$app/env/public` drops the call but leaves the chunk, which the worker would then
+ * cache and scripts/app-web.mjs copy.
+ */
+function posthogFlag(): Plugin {
+	return {
+		name: 'posthog-flag',
+		config: (_, { command, mode }) => {
+			const key = loadEnv(mode, process.cwd(), 'PUBLIC_POSTHOG_').PUBLIC_POSTHOG_KEY?.trim();
+			return { define: { __POSTHOG__: JSON.stringify(command === 'build' && !!key) } };
 		}
 	};
 }
@@ -47,6 +65,7 @@ const adapter: Adapter = {
 
 export default defineConfig({
 	plugins: [
+		posthogFlag(),
 		viewerFiles(),
 		sveltekit({
 			compilerOptions: {

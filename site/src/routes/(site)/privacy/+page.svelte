@@ -17,8 +17,9 @@
 
 <Doc heading="Privacy policy" meta="Updated 1 December 2026. Covers Bible for iPhone, iPad and Mac, and this website.">
 	<p class="lede">
-		The Bible app collects no data. There's no account, no analytics, no ads and no tracking. Your
-		highlights, notes, bookmarks, searches and reading history are never sent to the developer.
+		The Bible app for iPhone, iPad and Mac collects no data. There's no account, no analytics, no ads
+		and no tracking. Your highlights, notes, bookmarks, searches and reading history are never sent
+		to the developer.
 	</p>
 
 	<h2>What stays on your device</h2>
@@ -79,6 +80,17 @@
 		page is the chapter it opens at. Vercel tells visits apart with a hash of the request, which it
 		discards after 24 hours, and doesn't link the views to you or your IP address. The site also
 		loads the download count from GitHub, which sees your IP address when it serves it.
+	</p>
+	<p>
+		The site also uses PostHog to count what people do on it. PostHog records the pages you view,
+		how long you stay and how far you scroll, and clicks on the download buttons. In the web reader
+		it records which chapters, translations and built-in reading plans you open. A plan you wrote
+		counts only as one of yours. With each of these, PostHog gets the site that linked to the page,
+		your browser and its language, your operating system, device type, screen size and time zone,
+		and your approximate location, which it works out from your IP address. It tells visits apart
+		with a random ID kept in your browser's storage. The site never sends your notes, highlights,
+		searches or the text of the verses. If your browser asks sites not to track you, PostHog sends
+		nothing. The apps don't use PostHog.
 	</p>
 	<p>
 		In the web reader, the NLT comes live from Tyndale. When you choose it, the reader asks this

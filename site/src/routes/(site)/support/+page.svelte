@@ -44,10 +44,10 @@
 
 	<h2>Privacy</h2>
 	<p>
-		Bible collects no data. The iPhone and iPad app stays offline unless you turn on
-		<strong>Sync with iCloud</strong>, which keeps a copy of your notes, highlights, bookmarks and
-		plans in your iCloud Drive. The <a href={resolve('/(site)/privacy')}>privacy policy</a> has the
-		details.
+		Bible for iPhone, iPad and Mac collects no data. The iPhone and iPad app stays offline unless
+		you turn on <strong>Sync with iCloud</strong>, which keeps a copy of your notes, highlights,
+		bookmarks and plans in your iCloud Drive. The <a href={resolve('/(site)/privacy')}>privacy
+		policy</a> has the details.
 	</p>
 
 </Doc>

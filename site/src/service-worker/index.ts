@@ -8,10 +8,12 @@ import { self } from '$app/service-worker';
  * the importers' module the first time a translation is imported. Each deploy starts a fresh
  * cache, since a page refers to its own build's scripts. Nothing from /api (the NLT, read live) is
  * kept: Tyndale's terms allow no more than a chapter at a time (src/lib/read/nlt.ts). The object
- * pages' 3D viewer isn't cached either: the reader never uses it.
+ * pages' 3D viewer isn't cached either: the reader never uses it. Nor is PostHog, which only
+ * counts anything online (src/lib/posthog.ts).
  */
 const CACHE = `read-${version}`;
-/** The viewer's files, which vite.config.ts names as it builds the worker (none in development). */
+/** The viewer's and PostHog's files, which vite.config.ts names as it builds the worker (none in
+ *  development). */
 declare const __VIEWER_FILES__: string[];
 const VIEWER = new Set<string>(typeof __VIEWER_FILES__ === 'undefined' ? [] : __VIEWER_FILES__);
 const PRECACHE = [

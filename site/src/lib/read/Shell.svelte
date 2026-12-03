@@ -7,9 +7,10 @@
 	import { dev } from '$app/env';
 	import { goto } from '$app/navigation';
 	import { ReadApp, setApp, now } from './app.svelte';
-	import { chapterPath } from './books';
+	import { bookOf, bookSlug, chapterPath } from './books';
 	import { chapterLabel, type BibleSection, type ChapterContent, type TranslationInfo } from './core';
 	import { NLT_ID } from './nlt';
+	import { chapterOpened, track } from '#lib/posthog.js';
 	import Meta from './seo/Meta.svelte';
 	import { chapterTitle, type Crumb } from './seo/meta';
 	import { handleKey } from './keyboard';
@@ -85,6 +86,8 @@
 	const INSPECTOR = 344;
 
 	let booted = $state(false);
+	/** The reader is at the place it opened at (the saved one, or the address's verse). */
+	let placed = $state(false);
 	let systemDark = $state(false);
 	/** A phone's sidebar covers the reader rather than pushing it aside. */
 	let phone = $state(false);
@@ -183,6 +186,7 @@
 		await app.start();
 		if (data.restore && !demo) app.reader?.jump(saved.chapter, saved.verse > 1 ? saved.verse : undefined, false);
 		else if (hashVerse > 1) app.reader?.jump(data.chapter, hashVerse, true);
+		placed = true;
 		await demo?.run(app, params);
 		requestAnimationFrame(() => delete document.documentElement.dataset.pending);
 	}
@@ -232,6 +236,22 @@
 				: '/read';
 		const t = setTimeout(() => {
 			if (location.pathname !== path) void goto(path, { shallow: true, replace: true });
+		}, 400);
+		return () => clearTimeout(t);
+	});
+
+	// A chapter counts as opened (lib/posthog.ts) once the reader rests on it, as the address does,
+	// and not behind the welcome.
+	let opened = '';
+	$effect(() => {
+		if (!placed || app.onboarding) return;
+		const translation = s.translation;
+		const chapter = app.here.chapter;
+		const t = setTimeout(() => {
+			if (opened === `${translation} ${chapter}`) return;
+			opened = `${translation} ${chapter}`;
+			const book = bookOf(app.books, chapter);
+			track('chapter_opened', chapterOpened(app.info(translation), bookSlug(book), chapter - book.firstChapter + 1));
 		}, 400);
 		return () => clearTimeout(t);
 	});

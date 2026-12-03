@@ -46,6 +46,13 @@ while (pending.length) {
 	pending.push(...(entry.css ?? []), ...(entry.assets ?? []));
 }
 
+// The Mac app sends nothing anywhere, and a build with PostHog's key loads it from the root layout.
+const posthog = Object.entries(manifest).filter(([k]) => k.includes('node_modules/posthog-js/'));
+if (posthog.some(([, m]) => files.has(m.file))) {
+	console.error('This build loads PostHog (PUBLIC_POSTHOG_KEY was set): build without it for the Mac app.');
+	process.exit(1);
+}
+
 // Fonts and images the page and its styles name from the site's root (static/).
 const rooted = new Set();
 const scan = (text) => {

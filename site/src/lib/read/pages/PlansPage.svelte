@@ -4,6 +4,8 @@
 	opens its day (PlanDay).
 -->
 <script lang="ts">
+	import { untrack } from 'svelte';
+	import { planOpened, track } from '#lib/posthog.js';
 	import { getApp } from '../app.svelte';
 	import { Badge, Button, EmptyState, Icon, PillTab, Sheet } from '../ui';
 	import PageHead from './PageHead.svelte';
@@ -58,6 +60,17 @@
 		const p = o && plan(o.id, allMine);
 		const s = o && started.find((x) => x.id === o.id);
 		return o && p && s ? { under: new Under(p, s, app), day: o.day } : null;
+	});
+
+	// A plan's days opening counts it as opened (lib/posthog.ts): a built-in plan by its id, one the
+	// reader wrote only as custom.
+	const openedId = $derived(opened?.under.info.id ?? null);
+	$effect(() => {
+		const id = openedId;
+		untrack(() => {
+			const p = id && plan(id, allMine);
+			if (p) track('reading_plan_opened', planOpened(p, plans()));
+		});
 	});
 
 	// The demo's `plan-day:<id>@<day>` opens a day.

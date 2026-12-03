@@ -5,6 +5,7 @@
  */
 import { getContext, setContext } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
+import { track, translationChanged } from '#lib/posthog.js';
 import { BOOKS, bookPath, chapterPath } from './books';
 import { Search } from './search.svelte';
 import { deleteImported, importedInfos, storeImported, type ImportResult } from './imports';
@@ -1011,6 +1012,7 @@ export class ReadApp {
 					const before = s.translation;
 					if (!this.isLive(before)) this.#before = before;
 					s.translation = a.id;
+					if (before !== a.id) track('translation_changed', translationChanged(this.info(before), this.info(a.id)));
 					s.parallel = s.parallel.filter((p) => p !== a.id);
 					// A live translation's chapter goes when the reader leaves it.
 					if (this.isLive(before) && before !== a.id) this.#dropLive(before);

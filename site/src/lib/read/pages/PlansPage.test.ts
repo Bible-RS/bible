@@ -14,6 +14,12 @@ vi.mock('../app.svelte', async (original) => ({
 	getApp: () => app
 }));
 
+const tracked = vi.hoisted((): unknown[][] => []);
+vi.mock('#lib/posthog.js', async (original) => ({
+	...(await original<typeof import('#lib/posthog.js')>()),
+	track: (...args: unknown[]) => tracked.push(args)
+}));
+
 beforeAll(() => {
 	initSync({ module: wasmBytes() });
 });
@@ -29,6 +35,7 @@ afterEach(() => {
 	plansPage.editor = null;
 	plansPage.confirm = null;
 	plansPage.leaving = null;
+	tracked.length = 0;
 });
 
 function reader() {
@@ -180,5 +187,25 @@ describe('leaving a reading plan', () => {
 		showList();
 		expect(shown('Day 1')).toBe(true);
 		expect(plansPage.open?.id).toBe(id);
+	});
+});
+
+describe('counting a plan as opened', () => {
+	it('names a built-in plan by its id', () => {
+		startGospel();
+		showDay();
+		expect(tracked).toEqual([['reading_plan_opened', { plan_id: 'john-21', custom: false }]]);
+	});
+
+	it('sends nothing of a custom plan but that it is one', () => {
+		reader();
+		app.dispatch({ type: 'saveCustomPlan', id: '', title: 'Wisdom', description: 'For Mum', days: ['John 1'] });
+		const id = app.customPlans()[0].id;
+		app.dispatch({ type: 'startPlan', id });
+		plansPage.open = { id, day: 1 };
+		showList();
+		expect(shown('Day 1')).toBe(true);
+		expect(tracked).toEqual([['reading_plan_opened', { custom: true }]]);
+		for (const text of ['Wisdom', 'For Mum', id]) expect(JSON.stringify(tracked)).not.toContain(text);
 	});
 });
